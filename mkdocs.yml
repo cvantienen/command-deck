@@ -1,0 +1,11 @@
+site_name: Command Deck
+site_description: Local command launcher documentation
+docs_dir: docs
+theme:
+  name: mkdocs
+  analytics: null
+plugins: []
+nav:
+  - User Guide: index.md
+  - Configuration and Themes: configuration.md
+  - Build and Troubleshooting: development.md

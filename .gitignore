@@ -1,0 +1,38 @@
+# Python bytecode, test/type/lint caches, and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.tox/
+.nox/
+.venv/
+venv/
+env/
+ENV/
+
+# Build outputs and generated packages
+/build/
+/dist/
+/site/
+/.build-work.*/
+*.spec
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# Logs, temporary files, coverage, and editor/OS metadata
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.coverage
+coverage.xml
+htmlcov/
+.DS_Store
+Thumbs.db
+.idea/

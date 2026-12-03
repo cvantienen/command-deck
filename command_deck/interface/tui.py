@@ -1,0 +1,250 @@
+"""Textual command browser, previews, keyboard shortcuts, and editing dialogs."""
+
+from __future__ import annotations
+
+import copy
+import subprocess
+import sys
+import webbrowser
+
+from textual import on
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.widgets import Button, DataTable, Static
+
+from command_deck.core import config
+from command_deck.core.theme import palette, textual_theme
+from command_deck.docs.server import DOCS_ERRORS, DocsServer
+from command_deck.interface.animation_widget import TerminalAnimation
+from command_deck.interface.styles import LAYOUT_CSS
+from command_deck.interface.tui_actions import TuiActionsMixin
+from command_deck.interface.tui_browser import TuiBrowserMixin
+from command_deck.interface.tui_execution import TuiExecutionMixin
+from command_deck.interface.widgets import Action, ActionBar, CommandTable, TerminalBackgroundFilter
+from command_deck.shell import history
+from command_deck.shell.terminal import launch_in_terminal
+
+
+class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
+    TITLE = ""
+
+    AUTO_FOCUS = "#command-table"
+    CSS = LAYOUT_CSS
+    CSS += """
+    ToastRack Toast.-information { border-left: outer $deck-success; }
+    ToastRack Toast.-warning { border-left: outer $deck-warning; }
+    ToastRack Toast.-error { border-left: outer $deck-error; }
+    """
+    BINDINGS = [
+        Binding("ctrl+r", "refresh", "Refresh", priority=True),
+        Binding("ctrl+n", "new_command", "New command", show=False),
+        Binding("ctrl+t", "top_commands", "Top commands", priority=True),
+        Binding("ctrl+s", "save_history", "History", priority=True),
+        Binding("ctrl+a", "appearance", "Appearance", priority=True),
+        Binding("ctrl+q", "quit", "Quit", priority=True),
+    ]
+
+    def __init__(self):
+        super().__init__()
+        self.theme_colors = palette()
+        self.layout_settings = dict(config.DEFAULT_LAYOUT)
+        self.register_theme(textual_theme(self.theme_colors))
+        self.theme = "command-deck"
+        self.categories = {}
+        self.rows = []
+        self.table_rows = []
+        self.category_rows = {}
+        self.collapsed_categories = set()
+        self.loaded_text = None
+        self.observed_config_text = None
+        self.preview_selection = None
+        self._clipboard_copy_succeeded = False
+        self.docs_server = DocsServer()
+        self.docs_worker = None
+        self.command_runs = {}
+        self.command_notifications = {}
+        self.terminal_background_filter = TerminalBackgroundFilter()
+
+    def get_line_filters(self):
+        return [*super().get_line_filters(), self.terminal_background_filter]
+
+    def get_css_variables(self) -> dict[str, str]:
+        # Stylesheets may be parsed before Textual activates the registered theme.
+        colors = getattr(self, "theme_colors", None) or palette()
+        return super().get_css_variables() | {
+            "deck-" + key.replace("_", "-"): value for key, value in colors.items()
+        }
+
+    def copy_to_clipboard(self, text: str) -> None:
+        self._clipboard_copy_succeeded = False
+        if sys.platform == "darwin":
+            try:
+                subprocess.run(
+                    ["/usr/bin/pbcopy"],
+                    input=text.encode("utf-8"),
+                    capture_output=True,
+                    check=True,
+                    timeout=2,
+                )
+            except (OSError, subprocess.SubprocessError):
+                self.notify("Could not copy to the macOS clipboard.", severity="error")
+                return
+        super().copy_to_clipboard(text)
+        self._clipboard_copy_succeeded = True
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="root"):
+            with Horizontal(id="header"):
+                yield TerminalAnimation(id="banner")
+            with Horizontal(id="workspace"):
+                with Vertical(id="browser"):
+                    yield CommandTable(
+                        id="command-table", cursor_type="row", show_header=False
+                    )
+                with Vertical(id="preview-panel"):
+                    with Vertical(id="preview-card"):
+                        with Horizontal(id="preview-heading"):
+                            yield Static("Select a command", id="preview-title")
+                        with VerticalScroll(id="preview-scroll"):
+                            preview = Static(
+                                "Select a command to preview it. Double-click or press Enter to launch.",
+                                id="preview",
+                            )
+                            preview.can_focus = True
+                            yield preview
+            yield ActionBar(
+                Action("manage", "Manage"),
+                Action("launch-docs", "Docs"),
+                Action("recent-commands", "Recent"),
+                Action("settings", "Theme"),
+                Action("config", "Config"),
+                Action("recent-history", "Top"),
+                Action("save-history", "History"),
+                Action("new-category", "Category"),
+                id="main-actions",
+            )
+
+    def on_resize(self, event):
+        self.query_one("#workspace").set_class(event.size.width < 80, "narrow")
+        self.query_one("#workspace").styles.min_height = (
+            1 if event.size.height < 12 else 2 if event.size.height < 20 else 6
+        )
+        preview_selection = getattr(self, "preview_selection", None)
+        if preview_selection:
+            scroll = self.query_one("#preview-scroll")
+            scroll_y = scroll.scroll_y
+            self.preview(*preview_selection, scroll_to_top=False)
+            scroll.scroll_y = scroll_y
+
+    def on_mount(self):
+        self.query_one(DataTable).add_column("Commands", width=1)
+        self.action_refresh()
+        self.set_interval(1, self.check_config_changes)
+        self.start_docs()
+
+    def check_config_changes(self):
+        try:
+            text = config.CONFIG_PATH.read_text(encoding="utf-8")
+        except OSError:
+            return
+        if text != self.observed_config_text:
+            self.action_refresh()
+
+    def start_docs(self, open_browser=False):
+        if self.docs_worker is not None and not self.docs_worker.is_finished:
+            if open_browser:
+                self.notify("Documentation is starting; try Launch Docs again shortly.")
+            return
+        self.docs_worker = self.run_worker(
+            lambda: self.prepare_docs(open_browser), thread=True, exit_on_error=False
+        )
+
+    def prepare_docs(self, open_browser):
+        try:
+            url = self.docs_server.start()
+            if open_browser and not webbrowser.open(url):
+                self.call_from_thread(
+                    self.notify, f"Open documentation at {url}", severity="warning"
+                )
+        except DOCS_ERRORS as error:
+            self.call_from_thread(
+                self.notify, f"Documentation unavailable: {error}", severity="warning"
+            )
+
+    def action_refresh(self):
+        try:
+            self.observed_config_text = (
+                config.CONFIG_PATH.read_text(encoding="utf-8")
+                if config.CONFIG_PATH.exists()
+                else None
+            )
+            categories = config.load_lists()
+            colors = palette(config.load_theme())
+            layout = config.load_layout()
+            text = config.CONFIG_PATH.read_text(encoding="utf-8")
+        except (RuntimeError, OSError, ValueError) as error:
+            self.set_status(f"Config error — last valid menu retained: {error}")
+            return
+        if colors != self.theme_colors:
+            self.theme_colors = colors
+            self.register_theme(textual_theme(colors))
+            self.refresh_css(animate=False)
+        self.apply_layout_settings(layout)
+        categories[history.POPULAR_CATEGORY] = history.popular_category()
+        self.categories = categories
+        self.loaded_text = text
+        self.observed_config_text = text
+        self.populate()
+        self.set_status(f"Config loaded · {config.CONFIG_PATH}")
+
+    def apply_theme_colors(self, colors):
+        self.theme_colors = palette(colors)
+        self.register_theme(textual_theme(self.theme_colors))
+        if self.is_mounted:
+            self.refresh_css(animate=False)
+            base_screen = self.screen_stack[0]
+            table = base_screen.query_one("#command-table", DataTable)
+            row = table.cursor_row
+            if 0 <= row < len(self.table_rows) and self.table_rows[row] is not None:
+                self.preview(*self.table_rows[row][:2])
+
+    def apply_layout_settings(self, layout):
+        self.layout_settings = config.DEFAULT_LAYOUT | config.validate_layout(layout)
+        if self.is_mounted:
+            for prefix, selector in (("browser", "#browser"), ("preview", "#preview-card")):
+                self.screen_stack[0].query_one(selector).styles.padding = (
+                    self.layout_settings[f"{prefix}_padding_y"],
+                    self.layout_settings[f"{prefix}_padding_x"],
+                )
+
+    @on(DataTable.RowHighlighted)
+    def highlighted(self, event):
+        TuiBrowserMixin.highlighted(self, event)
+
+    @on(DataTable.RowSelected)
+    def row_selected(self, event):
+        TuiBrowserMixin.row_selected(self, event)
+
+    @on(Button.Pressed)
+    def button_pressed(self, event):
+        TuiActionsMixin.button_pressed(self, event)
+
+    def set_status(self, message):
+        self.notify(message, markup=False)
+
+    async def _shutdown(self):
+        try:
+            await super()._shutdown()
+        finally:
+            for status in self.command_runs.values():
+                await status.stop_process()
+            self.docs_server.stop()
+
+def run_tui() -> int:
+    app = CommandDeck()
+    try:
+        app.run()
+    finally:
+        app.docs_server.stop()
+    return 0

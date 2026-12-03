@@ -1,0 +1,60 @@
+# Rust / Skyline build products and large generated artifacts
+/target/
+/tests/target/
+*.nro
+*.elf
+*.nso
+*.npdm
+*.nsp
+*.map
+*.o
+*.d
+
+# JavaScript dependencies and generated bundles
+node_modules/
+/dashboard/node_modules/
+/dist/
+
+# Python bytecode, test/type/lint caches, and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.tox/
+.nox/
+.venv/
+venv/
+env/
+ENV/
+
+# Build outputs and generated packages
+/build/
+/dist/
+/exefs/
+/private/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+
+# Local downloaded reference media is not licensed for automatic redistribution.
+/ultimateframedata.com/
+
+# Separate controller test project requested to remain outside this template.
+/AutoSmashController/
+
+# Logs, temporary files, coverage, and editor/OS metadata
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.coverage
+coverage.xml
+htmlcov/
+.DS_Store
+Thumbs.db
+.idea/

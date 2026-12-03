@@ -1,0 +1,132 @@
+# command-deck-schema: 2
+
+[__theme__]
+background = "#000000"
+text = "#e4e4e4"
+primary = "#96cbd6"
+secondary = "#c6a0d8"
+accent = "#bdacdc"
+success = "#afd1b5"
+error = "#dfa9ad"
+warning = "#ddbc98"
+muted = "#a4b0c0"
+banner_background = "#090910"
+toolbar_background = "#111019"
+selection_background = "#17313a"
+selection_text = "#ffffff"
+hover_background = "#111d24"
+button_background = "#080808"
+button_focus_background = "#26313a"
+main_actions_background = "#10131b"
+utility_actions_background = "#17131d"
+actions_background = "#08080c"
+shortcut_background = "#131018"
+shortcut_focus_background = "#1c1723"
+status_text = "#b59a48"
+dialog_background = "#131016"
+small_dialog_background = "#16130e"
+small_dialog_border = "#ddb976"
+new_button = "#9acfc6"
+edit_button = "#acb7df"
+category_button = "#9cc2df"
+history_button = "#d4c89b"
+preview_text = "#c6d7c8"
+browser_background = "#10141c"
+preview_background = "#10141c"
+terminal_background = "#10141c"
+terminal_text = "#e4e4e4"
+status_background = "#111019"
+browser_border = "#96cbd6"
+preview_border = "#c6a0d8"
+terminal_border = "#9acfc6"
+terminal_focus_border = "#ddbc98"
+editor_border = "#96cbd6"
+
+[Development."Command Deck Build"]
+description = "Runs Bash script that creates a new built Deck app."
+starting_path = "/Users/bidoof/Documents/Development/HelperScripts"
+commands = [
+    "bash command_deck/build_macos.sh && printf '\\nCOMMAND_DECK_SUCCESS\\n'",
+]
+confirm_before_run = true
+status_popup = true
+
+[Cleaning."Desktop Purge"]
+description = "Removes all contents on macOS desktop"
+starting_path = ""
+commands = [
+    "rm -rf ~/Desktop/*",
+]
+confirm_before_run = false
+status_popup = false
+
+[App."Foundry Cost Report"]
+description = "Generate the Azure AI Foundry cost report."
+starting_path = "/Users/bidoof/Documents/Development/HelperScripts/azure"
+commands = [
+    "source venv/bin/activate && python3 foundry_cost_report.py",
+]
+confirm_before_run = false
+status_popup = false
+
+[UltimateKirby."Build & Upload Diagnostic"]
+description = "Build diagnostic variants and upload to the Switch. Requires Smash closed; replaces sequences and permits diagnostics on the silent IP. Enter IP address and release version before running."
+starting_path = "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2"
+commands = [
+    "export PATH=\"/Users/bidoof/.cargo/bin:$PATH\" && .venv/bin/python -u tools/release/build_variants.py --variant diagnostic && .venv/bin/python -u tools/release/upload_switch.py {{ip_address}} -v {{version}} -d --port 5000 --replace-sequences --allow-diagnostic-on-silent-ip --smash-closed && printf '\\nCOMMAND_DECK_SUCCESS\\n'",
+]
+confirm_before_run = true
+status_popup = true
+
+[UltimateKirby."Build & Upload Diagnostic".variables.ip_address]
+label = "Switch IP address"
+default = "192.168.1.105"
+
+[UltimateKirby."Build & Upload Diagnostic".variables.version]
+label = "Release version"
+default = "3.3.9"
+
+[UltimateKirby."Build Mod - Silent"]
+description = "Build the release NRO with basic raw telemetry and configured logs. Does not upload; overwrites the shared NRO build output."
+starting_path = "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2"
+commands = [
+    "PATH=/Users/bidoof/.cargo/bin:$PATH /Users/bidoof/.cargo/bin/cargo skyline build --release --no-default-features --features imgui-menu && printf '\\nCOMMAND_DECK_SUCCESS\\n'",
+]
+confirm_before_run = true
+status_popup = true
+
+[UltimateKirby."Build Mod - Diagnostic"]
+description = "Build the release NRO with extended raw telemetry and configured logs. Does not upload; overwrites the shared NRO build output."
+starting_path = "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2"
+commands = [
+    "PATH=/Users/bidoof/.cargo/bin:$PATH /Users/bidoof/.cargo/bin/cargo skyline build --release --no-default-features --features imgui-menu,diagnostic-stream && printf '\\nCOMMAND_DECK_SUCCESS\\n'",
+]
+confirm_before_run = true
+status_popup = true
+
+[UltimateKirby."Build Docs"]
+description = "Build the documentation into the repository's site directory using the installed docs environment."
+starting_path = "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2"
+commands = [
+    "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2/.venv-docs/bin/python -m mkdocs build --strict --config-file /Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2/mkdocs.yml && printf '\\nCOMMAND_DECK_SUCCESS\\n'",
+]
+confirm_before_run = true
+status_popup = true
+
+[UltimateKirby."Run Docs"]
+description = "Build and serve live-reloading docs at http://127.0.0.1:8000, opening the browser. Keep the terminal running; stop with Ctrl+C."
+starting_path = "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2"
+commands = [
+    "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2/.venv-docs/bin/python -m mkdocs serve --config-file /Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2/mkdocs.yml --dev-addr 127.0.0.1:8000 --open",
+]
+confirm_before_run = true
+status_popup = false
+
+[UltimateKirby."Run Workbench"]
+description = "Open the self-contained web Workbench. Startup does not build, upload, or connect to the Switch. Keep the terminal running; stop with Ctrl+C."
+starting_path = "/Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2"
+commands = [
+    "PATH=/Users/bidoof/.cargo/bin:$PATH /Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2/.venv/bin/python -u /Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2/tools/workbench.py --web --project /Users/bidoof/Documents/Development/AutoSmashMod/kirby_assist_v2",
+]
+confirm_before_run = true
+status_popup = false

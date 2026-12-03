@@ -1,0 +1,5 @@
+rich>=13.9,<15
+textual>=6,<8
+tomli-w>=1.2,<2
+mkdocs>=1.6,<2
+Pillow>=11,<13
