@@ -87,4 +87,3 @@ def save_history_text() -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text("\n".join(commands) + "\n", encoding="utf-8")
     return destination
-

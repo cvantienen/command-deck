@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -83,6 +84,16 @@ def paste_into_shell(command, *, execute=False):
             pass
 
 
+def wait_for_terminal_client(session):
+    deadline = time.monotonic() + 15
+    while tmux("display-message", "-p", "-t", session, "#{session_attached}") == "0":
+        if time.monotonic() >= deadline:
+            raise RuntimeError(
+                "No terminal client attached to the Command Deck workspace."
+            )
+        time.sleep(0.05)
+
+
 def start_workspace():
     if shutil.which("tmux") is None:
         raise RuntimeError(
@@ -115,6 +126,11 @@ def start_workspace():
                 f"{PANE_ENV}={pane}",
                 sys.executable,
                 str(Path(__file__).resolve().parents[2] / "command_hub.py"),
+                *(
+                    ["--no-banner"]
+                    if os.environ.get("COMMAND_DECK_NO_BANNER") == "1"
+                    else []
+                ),
             ]
         )
         tmux(

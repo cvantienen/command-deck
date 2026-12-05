@@ -1,23 +1,21 @@
-"""Bounded local GIF/APNG playback rendered as colored terminal half-blocks."""
+"""Bounded local GIF/APNG playback using colored Unicode half-blocks."""
 
 from collections import OrderedDict
 from dataclasses import dataclass
-import colorsys
 from pathlib import Path
 from random import shuffle
+from time import perf_counter
 
-from PIL import Image
+from PIL import Image, ImageOps
 from rich.style import Style
 from rich.text import Text
 from textual import work
 from textual.widgets import Static
 
-
 ANIMATION_DIRECTORY = Path(__file__).resolve().parents[2] / "assets" / "animations"
 MAX_FRAMES = 240
 MAX_PIXELS = 24_000_000
 MAX_DECODED_BYTES = 192 * 1024 * 1024
-
 
 
 @dataclass(frozen=True)
@@ -33,7 +31,9 @@ def load_animation(path: Path) -> tuple[AnimationFrame, ...]:
         if source.format not in ("GIF", "PNG"):
             raise ValueError("Only GIF and APNG/PNG animations are supported")
         if source.width * source.height > MAX_PIXELS:
-            raise ValueError(f"Animation exceeds the {MAX_PIXELS:,}-pixel per-frame limit")
+            raise ValueError(
+                f"Animation exceeds the {MAX_PIXELS:,}-pixel per-frame limit"
+            )
         frame_count = getattr(source, "n_frames", 1)
         if frame_count > MAX_FRAMES:
             raise ValueError(f"Animation exceeds the {MAX_FRAMES}-frame limit")
@@ -57,52 +57,50 @@ def load_animation(path: Path) -> tuple[AnimationFrame, ...]:
     return tuple(frames)
 
 
-def fallback_animation() -> tuple[AnimationFrame, ...]:
-    frames = []
-    for phase in range(24):
-        image = Image.new("RGBA", (80, 8))
-        pixels = image.load()
-        for y in range(8):
-            for x in range(80):
-                hue = (x / 80 + phase / 24 + y / 16) % 1
-                rgb = colorsys.hsv_to_rgb(hue, 0.75, 0.6 + 0.4 * ((x + y + phase) % 8) / 7)
-                pixels[x, y] = tuple(round(channel * 255) for channel in rgb) + (255,)
-        frames.append(AnimationFrame(image, 0.1))
-    return tuple(frames)
-
-
 def render_frame(image: Image.Image, width: int, height: int) -> Text:
     text = Text(no_wrap=True, overflow="crop")
     if width <= 0 or height <= 0:
         return text
     target = (width, height * 2)
-    scale = min(target[0] / image.width, target[1] / image.height, 1)
-    size = (
-        max(1, round(image.width * scale)),
-        max(1, round(image.height * scale)),
-    )
-    scaled = image.resize(size, Image.Resampling.LANCZOS)
-    left = (target[0] - scaled.width) // 2
-    top = (target[1] - scaled.height) // 2
-    pixels = Image.new("RGBA", target)
-    pixels.paste(scaled, (left, top))
-    scaled.close()
-    for row in range(height):
-        if row:
-            text.append("\n")
-        for column in range(width):
-            top = pixels.getpixel((column, row * 2))
-            bottom = pixels.getpixel((column, row * 2 + 1))
-            foreground = "#%02x%02x%02x" % top[:3] if top[3] >= 128 else None
-            background = "#%02x%02x%02x" % bottom[:3] if bottom[3] >= 128 else None
-            if foreground and background:
-                text.append("▀", Style(color=foreground, bgcolor=background, meta={"animation_pixel": True}))
-            elif foreground:
-                text.append("▀", Style(color=foreground))
-            elif background:
-                text.append("▄", Style(color=background))
-            else:
-                text.append(" ")
+    styles = {}
+    with ImageOps.fit(
+        image, target, method=Image.Resampling.LANCZOS, centering=(0.5, 1.0)
+    ) as pixels:
+        data = pixels.load()
+        for row in range(height):
+            if row:
+                text.append("\n")
+            run_character = None
+            run_style = None
+            run_length = 0
+            for column in range(width):
+                top = data[column, row * 2]
+                bottom = data[column, row * 2 + 1]
+                foreground = top[:3] if top[3] >= 128 else None
+                background = bottom[:3] if bottom[3] >= 128 else None
+                key = (foreground, background)
+                if key not in styles:
+                    color = "#%02x%02x%02x" % foreground if foreground else None
+                    bgcolor = "#%02x%02x%02x" % background if background else None
+                    styles[key] = Style(
+                        color=color if foreground else bgcolor,
+                        bgcolor=bgcolor if foreground else None,
+                        meta=(
+                            {"animation_pixel": True}
+                            if foreground and background
+                            else None
+                        ),
+                    )
+                style = styles[key]
+                character = "▀" if foreground else "▄" if background else " "
+                if character == run_character and style == run_style:
+                    run_length += 1
+                else:
+                    if run_length:
+                        text.append(run_character * run_length, run_style)
+                    run_character, run_style, run_length = character, style, 1
+            if run_length:
+                text.append(run_character * run_length, run_style)
     return text
 
 
@@ -110,63 +108,133 @@ class TerminalAnimation(Static):
     def __init__(self, directory: Path = ANIMATION_DIRECTORY, **kwargs):
         super().__init__(**kwargs)
         self.directory = directory
-        self.frames = fallback_animation()
+        self.frames: tuple[AnimationFrame, ...] = ()
         self.frame_index = 0
-        self.animation_name = "Original color wave"
+        self.animation_name = ""
         self._timer = None
+        self._rotation_timer = None
+        self._displayed_key = None
         self._rendered_frames = OrderedDict()
+        self.animation_paths = []
+        self.animation_path_index = -1
+        self._loading_animation = False
+        self._render_duration = 0.0
 
     def on_mount(self):
         self._show_frame()
+        self._loading_animation = True
         self.load_library()
 
     @work(thread=True, exit_on_error=False)
     def load_library(self):
         try:
-            paths = [path for path in self.directory.iterdir() if path.suffix.lower() in (".gif", ".png", ".apng") and path.is_file()]
+            paths = [
+                path
+                for path in self.directory.iterdir()
+                if path.suffix.lower() in (".gif", ".png", ".apng") and path.is_file()
+            ]
         except OSError:
+            self.app.call_from_thread(self._finish_loading)
             return
         shuffle(paths)
-        for path in paths:
+        self.animation_paths = paths
+        if not self._load_from_index(0):
+            self.app.call_from_thread(self._finish_loading)
+
+    @work(thread=True, exit_on_error=False)
+    def load_next_animation(self, start_index):
+        if not self._load_from_index(start_index):
+            self.app.call_from_thread(self._finish_loading)
+
+    def _load_from_index(self, start_index):
+        if not self.animation_paths:
+            return False
+        count = len(self.animation_paths)
+        for offset in range(count):
+            index = (start_index + offset) % count
+            path = self.animation_paths[index]
             try:
                 frames = load_animation(path)
             except (OSError, ValueError, Image.DecompressionBombError):
                 continue
-            self.app.call_from_thread(self._use_animation, frames, path.name)
-            return
+            self.app.call_from_thread(self._use_animation, frames, path.name, index)
+            return True
+        return False
 
-    def _use_animation(self, frames, name):
+    def _finish_loading(self):
+        self._loading_animation = False
+
+    def _rotate_animation(self):
+        if self._loading_animation or not self.animation_paths:
+            return
+        self._loading_animation = True
+        next_index = (self.animation_path_index + 1) % len(self.animation_paths)
+        self.load_next_animation(next_index)
+
+    def _use_animation(self, frames, name, path_index):
+        for frame in self.frames:
+            frame.image.close()
         self.frames = frames
         self.frame_index = 0
         self.animation_name = name
+        self.animation_path_index = path_index
+        self._loading_animation = False
+        self._displayed_key = None
         self._rendered_frames.clear()
         self._show_frame()
+        if self._rotation_timer is not None:
+            self._rotation_timer.stop()
+        self._rotation_timer = self.set_timer(60, self._rotate_animation)
 
     def on_resize(self):
+        self._displayed_key = None
         self._rendered_frames.clear()
-        self._show_frame()
+        self._render_current_frame()
 
     def _show_frame(self):
         if not self.is_mounted:
             return
         if self._timer is not None:
             self._timer.stop()
-        frame = self.frames[self.frame_index]
-        if self.frame_index not in self._rendered_frames:
-            self._rendered_frames[self.frame_index] = render_frame(
-                frame.image, self.content_size.width, self.content_size.height
+        if not self.frames:
+            self.update(Text())
+            return
+        self._render_current_frame()
+        self._timer = self.set_timer(
+            max(self.frames[self.frame_index].duration, self._render_duration * 2),
+            self._advance,
+        )
+
+    def _render_current_frame(self):
+        if not self.is_mounted or not self.frames:
+            return
+        width, height = self.content_size
+        key = (self.frame_index, width, height)
+        if key == self._displayed_key:
+            return
+        if key not in self._rendered_frames:
+            started = perf_counter()
+            self._rendered_frames[key] = render_frame(
+                self.frames[self.frame_index].image, width, height
             )
-        self._rendered_frames.move_to_end(self.frame_index)
+            self._render_duration = perf_counter() - started
+        self._rendered_frames.move_to_end(key)
         while len(self._rendered_frames) > 4:
             self._rendered_frames.popitem(last=False)
-        self.update(self._rendered_frames[self.frame_index])
-        self._timer = self.set_timer(frame.duration, self._advance)
+        self.update(self._rendered_frames[key])
+        self._displayed_key = key
 
     def _advance(self):
+        if not self.frames:
+            return
         self.frame_index = (self.frame_index + 1) % len(self.frames)
         self._show_frame()
 
     def on_unmount(self):
         if self._timer is not None:
             self._timer.stop()
+        if self._rotation_timer is not None:
+            self._rotation_timer.stop()
         self._rendered_frames.clear()
+        for frame in self.frames:
+            frame.image.close()

@@ -4,9 +4,6 @@ import copy
 import subprocess
 import sys
 
-from textual import on
-from textual.widgets import Button
-
 from command_deck.core import config
 from command_deck.core.theme import THEME_TABLE, palette
 from command_deck.interface.dialogs import (
@@ -72,8 +69,6 @@ class TuiActionsMixin:
                     )
                     return
                 config.CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-                from command_deck.core.theme import palette
-
                 config.save_theme(palette(config.load_theme()))
                 self.observed_config_text = config.CONFIG_PATH.read_text(
                     encoding="utf-8"
@@ -207,7 +202,9 @@ class TuiActionsMixin:
                 actions.append(Action(f"widget-up-{widget_id}", f"Move {label} up"))
             if index < len(current) - 1:
                 actions.append(Action(f"widget-down-{widget_id}", f"Move {label} down"))
-            actions.append(Action(f"widget-remove-{widget_id}", f"Remove {label}", "error"))
+            actions.append(
+                Action(f"widget-remove-{widget_id}", f"Remove {label}", "error")
+            )
         return actions
 
     def action_top_commands(self):

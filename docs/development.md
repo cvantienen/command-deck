@@ -21,7 +21,7 @@ Then launch from any working directory using absolute paths:
 /Users/bidoof/Documents/Development/HelperScripts/command_deck/.venv/bin/python /Users/bidoof/Documents/Development/HelperScripts/command_deck/command_hub.py
 ```
 
-Adjust these paths for your checkout. Activation is unnecessary: the launcher uses the existing interpreter. Runtime dependencies are Rich, Textual, tomli-w, and MkDocs; pyte and PyInstaller are no longer required. There is no app packaging or installation step.
+Adjust these paths for your checkout. Activation is unnecessary: the launcher uses the existing interpreter. Runtime dependencies are Rich, Textual, tomli-w, MkDocs, and Pillow; pyte and PyInstaller are no longer required. There is no app packaging or installation step.
 
 A TTY launch creates a dedicated, uniquely named tmux session. Its top pane runs Textual (40% of the initial height); its bottom pane runs a regular `$SHELL -i` (60%), starting in the caller's working directory. An existing tmux client switches to the dedicated session; a launch outside tmux attaches. Non-TTY launches retain the printed browsing fallback.
 
@@ -31,7 +31,35 @@ Settings come from source-adjacent `command_lists.toml`, regardless of the calle
 
 Application code lives under the `command_deck/` Python package: `core/` contains core configuration and command logic, `interface/` contains the UI, `shell/` contains tmux and execution integration, and `docs/` contains documentation-serving code. The package's `command_deck/docs/` directory is distinct from the root `docs/` guide sources.
 
+`interface/sections.py` groups the banner, command list, description/code preview, and action bar components. `interface/widgets.py` contains shared dialog helpers and the terminal-background filter. `tui.py` composes the sections; the browser, action, and execution mixins handle their behavior. The animation renderer and responsibility-specific dialog implementations remain separate. These sections are widgets in one Textual process, not separate tmux panes.
+
 `command_deck/__main__.py` provides the package entry point. From the project root, you can also launch with `.venv/bin/python -m command_deck`. Root `command_hub.py` remains the compatibility launcher and supports the absolute-path command above from any directory. Former top-level implementation modules have moved or been removed; use package paths for development. No macOS app build scripts or packaging files are part of this workflow.
+
+## Development checks
+
+Install the existing development requirements with `.venv/bin/python -m pip install -r requirements-build.txt`. Run the full regression suite with `.venv/bin/python -m unittest discover -s tests`, and check formatting with `.venv/bin/python -m black --check command_deck tests command_hub.py`.
+
+Execution behavior lives in `command_deck/interface/tui_execution.py`; tests that replace command launch or shell paste functions must patch that module's `launch_in_terminal` or `paste_into_shell` imports, not the app module. `command_deck/interface/dialogs.py` is a compatibility export surface for the dialog components; its re-exports are intentional.
+
+The banner uses colored Unicode half-blocks, not terminal-native images. Headless tests exercise the same rendering and playback path as the terminal UI. See [Animated banner](configuration.md#animated-banner) for sizing and terminal color requirements.
+
+## Separate animation window
+
+Open two actual iTerm2 windows with different profiles/font sizes. From the project directory, run the command workspace in the first:
+
+```sh
+.venv/bin/python -m command_deck --no-banner
+```
+
+Run animation-only playback in the second:
+
+```sh
+.venv/bin/python -m command_deck --banner-only
+```
+
+The banner-only mode uses the terminal grid up to 160 columns × 60 rows, centered in larger windows, without the main banner's 8–20-row limit, and does not create, attach to, or shut down a tmux workspace. A smaller terminal font and more rows/columns give the Unicode renderer more detail. Original animation assets are unchanged; proportional cover sizing may crop edges. Press **Q** or **Ctrl+Q** to close only the animation app. The two apps rotate assets and shut down independently; no synchronization or automatic window creation is involved. Default launches still display the banner in the command UI.
+
+If AeroSpace is installed, move each focused window to the same workspace with `aerospace move-node-to-workspace 5`, switch with `aerospace workspace 5`, then use `aerospace layout tiles horizontal` and `aerospace balance-sizes`. These commands affect the focused windows/workspace; choose the intended windows before running them. AeroSpace controls placement, iTerm2 profiles control font sizes, and tmux remains responsible for the command workspace's execution shell.
 
 ## Pane controls and shutdown
 

@@ -42,6 +42,12 @@ terminal_border = "#9acfc6"
 terminal_focus_border = "#ddbc98"
 editor_border = "#96cbd6"
 
+[__layout__]
+preview_widgets = [
+    "command",
+    "description",
+]
+
 [Development."Command Deck Build"]
 description = "Runs Bash script that creates a new built Deck app."
 starting_path = "/Users/bidoof/Documents/Development/HelperScripts"

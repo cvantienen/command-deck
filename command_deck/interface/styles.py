@@ -4,8 +4,8 @@ LAYOUT_CSS = """
     Screen { background: transparent; color: $deck-text; }
     CommandDeck { background: transparent; color: $deck-text; }
     #root { width: 1fr; height: 1fr; layout: vertical; }
-    #header { height: 8; min-width: 0; background: transparent; overflow-x: hidden; scrollbar-size: 0 0; }
-    #banner { width: 1fr; min-width: 0; height: 8; margin: 0; border: none; background: transparent; }
+    #header { height: 8; min-width: 0; align: center middle; background: transparent; overflow-x: hidden; scrollbar-size: 0 0; }
+    #banner { width: 100%; max-width: 160; max-height: 60; min-width: 0; height: 8; margin: 0; border: none; background: transparent; }
     Select { height: 1; border: none; background: transparent; color: $deck-text; }
     Select > SelectCurrent { height: 1; border: none; padding: 0 1; background: transparent; }
     Label, Static, Checkbox { background: transparent; }

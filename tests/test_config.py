@@ -8,10 +8,22 @@ from command_deck.core import config
 
 
 class ConfigTests(unittest.TestCase):
+    def test_banner_height_range_validation(self):
+        for height in (8, 16, 20):
+            self.assertEqual(
+                config.validate_layout({"banner_height": height}),
+                {"banner_height": height},
+            )
+        for height in (7, 21, True, "16", 16.0):
+            with self.subTest(height=height), self.assertRaises(ValueError):
+                config.validate_layout({"banner_height": height})
+
     def test_layout_preserved_by_command_and_theme_saves(self):
         with tempfile.TemporaryDirectory() as directory:
             saved = Path(directory) / "commands.toml"
-            saved.write_text(config.CONFIG_VERSION + '\n[Tools.Sample]\ncommands = ["pwd"]\n')
+            saved.write_text(
+                config.CONFIG_VERSION + '\n[Tools.Sample]\ncommands = ["pwd"]\n'
+            )
             with patch.object(config, "CONFIG_PATH", saved):
                 config.save_theme(
                     {"primary": "#123456"},

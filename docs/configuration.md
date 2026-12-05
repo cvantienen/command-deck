@@ -87,7 +87,7 @@ Use six-digit `#RRGGBB` colors. Unknown keys and invalid values are rejected. Om
 
 The app background, browser, preview, text fields, select controls, modal panel surfaces, select popups, and the toast rack/holder/toast surfaces are transparent so the host terminal background can show through. Toast text and borders use configured accents; dialogs have borders and remain legible through your foreground colors. Terminal opacity/transparency is configured separately in the host terminal profile and is not managed by Textual. Appearance settings provide a sample and contrast warning for popup foreground/surface color combinations; chosen color values are preserved exactly and never auto-corrected.
 
-In short terminal windows, select the top pane and press tmux's default **Ctrl+B, then Z** to zoom it before opening Appearance or a command editor; repeat to unzoom. The top pane initially receives about 40% of the window height. The animated banner uses eight rows and the bottom action bar uses one row; dialogs still need more room. Your tmux configuration may override the default prefix or zoom binding.
+In short terminal windows, select the top pane and press tmux's default **Ctrl+B, then Z** to zoom it before opening Appearance or a command editor; repeat to unzoom. The top pane initially receives about 40% of the window height. The animated banner prefers 16 rows (adjustable from 8–20), reducing to eight in short windows and the bottom action bar uses one row; dialogs still need more room. Your tmux configuration may override the default prefix or zoom binding.
 
 Open **Appearance** with **Ctrl+A**. Choose a **Theme preset** or a **Customize section**; section guidance explains which controls those colors affect. Wide windows place the scrollable color list beside the palette picker and preview. Below 100 terminal columns, the editor stacks beneath the list, keeping Save and Cancel visible at standard 70×24 and 80×24 sizes. A visible scrollbar indicates additional colors.
 
@@ -105,15 +105,23 @@ The banner, main action row, its idle buttons, Copy row, and config-status line 
 
 Legacy terminal color keys remain accepted for compatibility but no longer affect the removed embedded shell or the regular tmux shell pane. The Appearance editor has no Mini-terminal section; legacy keys are compatibility settings. `terminal_focus_border` still controls focused Textual UI borders.
 
-Theme colors affect the Textual UI, not the browser documentation, printed fallback, bottom shell's ANSI output, or decorative banner gradient. Configure fonts in the host terminal and pane controls in tmux; existing tmux configuration is not overwritten.
+Theme colors affect the Textual UI, not the browser documentation, printed fallback, bottom shell's ANSI output, or animated banner artwork. Configure fonts in the host terminal and pane controls in tmux; existing tmux configuration is not overwritten.
 
 Popup menus retain full text opacity and transparent terminal-background surfaces. The blue overlay and base-screen dimming are removed so menu text stays readable, including nested dialogs. Terminal character cells do not support true graphical blur.
 
 ### Animated banner
 
-Place GIF files (or APNG files with `.apng` or `.png` extensions) in `assets/animations/` beside the source launcher. Use artwork you own or have permission to reuse. Restart Command Deck after adding assets: it randomly selects a valid local file and loops it continuously at the top of the UI. No downloads or external services are used. An original animated color wave plays when the folder is empty or no supported file can be decoded.
+Place GIF files (or APNG files with `.apng` or `.png` extensions) in `assets/animations/` beside the source launcher. Use artwork you own or have permission to reuse. Restart Command Deck after adding assets: it randomly selects a valid local file and loops it continuously at the top of the UI. No downloads or external services are used. The banner stays blank while assets load or when the folder is missing, empty, or has no valid supported files. Only local GIF/APNG artwork is displayed; ASCII/text banners and the generated rainbow color wave have been removed. The printed fallback has no decorative banner.
 
-The renderer fills the entire eight-row banner using true-color Unicode half-blocks. It preserves the source proportions and crops the vertical edges to fill the wide banner. GIF/APNG frames are downsampled directly from full-resolution sources to terminal pixels with Lanczos filtering. GIF frame durations are respected with a 50 ms minimum; playback repeats regardless of the file's loop setting. Transparent pixels show the terminal background. Files are limited to 240 frames, 24 million source pixels per frame, and 192 MiB estimated decoded image data; four terminal-sized frames are cached. Invalid or oversized files are skipped. The reusable loader and Textual widget live in `command_deck/interface/animation_widget.py`.
+The adjustable banner renders GIF/APNG frames as true-color Unicode half-block characters (`▀` and `▄`). It works in Apple Terminal, iTerm2, and other Unicode terminals through tmux without native image protocols, graphics probes, or passthrough settings. The embedded animation is limited to 160 columns and centered in wider Command Deck windows, leaving transparent space at its sides rather than continually widening the artwork. Its height still follows the configured 8–20-row preference. Artwork fills this bounded character-cell viewport using proportional cover sizing: its proportions are preserved, and horizontal excess is cropped symmetrically, while vertical cropping is bottom-aligned so the bottom of the animation remains visible and excess content is removed from the top. There is no stretching, added letterboxing, or automatic panning. Terminal cell dimensions vary with the host font, so this is a low-resolution text approximation rather than pixel-identical graphics.
+
+For a separate full-window animation, launch `python -m command_deck --banner-only` using the project interpreter in another terminal window. Launch the command workspace with `--no-banner` to hide its embedded animation. The standalone window uses up to 160 columns × 60 rows, centered in larger grids, and does not share theme/settings changes or lifetime with the main UI. Very small fonts increase the number of colored cells and terminal output; this render-area cap prevents unbounded work. Identical horizontal colors are batched, and playback slows when frame preparation is expensive rather than flooding the UI. Terminal drawing can still limit speed; increase font size if needed. See [Separate animation window](development.md#separate-animation-window).
+
+Choose **Appearance → Panel padding → Banner · preferred rows** to set 8–20 rows (default 16). More rows increase vertical detail: half-block rendering provides two image pixels per row. The banner shrinks toward eight rows in short windows, reserving nine rows for menus and actions where space permits. The preferred setting is restored when the window grows.
+
+Original files and decoded frames remain unchanged. No GIF conversion, native image transfer, or terminal-side animation is used. Frames retain their source durations with a 50 ms minimum and loop regardless of the file's loop setting. A different valid asset is selected every 60 seconds. Resizing rebuilds the terminal-sized render cache; at most four rendered frames are cached. Files are limited to 240 frames, 24 million source pixels per frame, and 192 MiB estimated decoded image data. Invalid or oversized files are skipped. These are animated images, not MP4/WebM video. Fully transparent pixels show the terminal background; partially transparent pixels use a half-opacity threshold. Truecolor availability depends on the terminal/tmux configuration.
+
+Restart Command Deck after changing the renderer. Old native image placements can remain in an already-running terminal until that session is closed; start a fresh terminal tab if needed. The reusable loader and Textual widget live in `command_deck/interface/animation_widget.py`.
 
 All existing actions are below the main boxes on a single row. At narrow widths, use Tab/Shift+Tab to focus actions and scroll them into view, or horizontally scroll the row. They never wrap into a second menu.
 
@@ -125,6 +133,7 @@ Padding is stored in a reserved `[__layout__]` table beside `[__theme__]`:
 
 ```toml
 [__layout__]
+banner_height = 16
 browser_padding_x = 2
 browser_padding_y = 0
 preview_padding_x = 1

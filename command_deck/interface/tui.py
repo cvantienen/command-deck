@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import copy
+import os
 import subprocess
 import sys
 import webbrowser
@@ -10,20 +10,24 @@ import webbrowser
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, DataTable, Static
 
 from command_deck.core import config
 from command_deck.core.theme import palette, textual_theme
 from command_deck.docs.server import DOCS_ERRORS, DocsServer
-from command_deck.interface.animation_widget import TerminalAnimation
+from command_deck.interface.sections import (
+    ButtonBox,
+    CommandBox,
+    DescriptionBox,
+    HeaderBox,
+)
 from command_deck.interface.styles import LAYOUT_CSS
 from command_deck.interface.tui_actions import TuiActionsMixin
 from command_deck.interface.tui_browser import TuiBrowserMixin
 from command_deck.interface.tui_execution import TuiExecutionMixin
-from command_deck.interface.widgets import Action, ActionBar, CommandTable, TerminalBackgroundFilter
+from command_deck.interface.widgets import TerminalBackgroundFilter
 from command_deck.shell import history
-from command_deck.shell.terminal import launch_in_terminal
 
 
 class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
@@ -47,16 +51,15 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
 
     def __init__(self):
         super().__init__()
+        self.show_banner = os.environ.get("COMMAND_DECK_NO_BANNER") != "1"
         self.theme_colors = palette()
         self.layout_settings = dict(config.DEFAULT_LAYOUT)
         self.register_theme(textual_theme(self.theme_colors))
         self.theme = "command-deck"
         self.categories = {}
-        self.rows = []
         self.table_rows = []
         self.category_rows = {}
         self.collapsed_categories = set()
-        self.loaded_text = None
         self.observed_config_text = None
         self.preview_selection = None
         self._clipboard_copy_succeeded = False
@@ -95,41 +98,19 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="root"):
-            with Horizontal(id="header"):
-                yield TerminalAnimation(id="banner")
+            if self.show_banner:
+                yield HeaderBox()
             with Horizontal(id="workspace"):
-                with Vertical(id="browser"):
-                    yield CommandTable(
-                        id="command-table", cursor_type="row", show_header=False
-                    )
-                with Vertical(id="preview-panel"):
-                    with Vertical(id="preview-card"):
-                        with Horizontal(id="preview-heading"):
-                            yield Static("Select a command", id="preview-title")
-                        with VerticalScroll(id="preview-scroll"):
-                            preview = Static(
-                                "Select a command to preview it. Double-click or press Enter to launch.",
-                                id="preview",
-                            )
-                            preview.can_focus = True
-                            yield preview
-            yield ActionBar(
-                Action("manage", "Manage"),
-                Action("launch-docs", "Docs"),
-                Action("recent-commands", "Recent"),
-                Action("settings", "Theme"),
-                Action("config", "Config"),
-                Action("recent-history", "Top"),
-                Action("save-history", "History"),
-                Action("new-category", "Category"),
-                id="main-actions",
-            )
+                yield CommandBox(id="browser")
+                yield DescriptionBox()
+            yield ButtonBox()
 
     def on_resize(self, event):
         self.query_one("#workspace").set_class(event.size.width < 80, "narrow")
         self.query_one("#workspace").styles.min_height = (
             1 if event.size.height < 12 else 2 if event.size.height < 20 else 6
         )
+        self.update_banner_height(event.size.height)
         preview_selection = getattr(self, "preview_selection", None)
         if preview_selection:
             scroll = self.query_one("#preview-scroll")
@@ -193,7 +174,6 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
         self.apply_layout_settings(layout)
         categories[history.POPULAR_CATEGORY] = history.popular_category()
         self.categories = categories
-        self.loaded_text = text
         self.observed_config_text = text
         self.populate()
         self.set_status(f"Config loaded · {config.CONFIG_PATH}")
@@ -209,10 +189,23 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
             if 0 <= row < len(self.table_rows) and self.table_rows[row] is not None:
                 self.preview(*self.table_rows[row][:2])
 
+    def update_banner_height(self, terminal_height=None):
+        if not self.show_banner:
+            return
+        height = self.size.height if terminal_height is None else terminal_height
+        preferred = self.layout_settings["banner_height"]
+        banner_height = min(preferred, max(8, height - 9))
+        for selector in ("#header", "#banner"):
+            self.screen_stack[0].query_one(selector).styles.height = banner_height
+
     def apply_layout_settings(self, layout):
         self.layout_settings = config.DEFAULT_LAYOUT | config.validate_layout(layout)
         if self.is_mounted:
-            for prefix, selector in (("browser", "#browser"), ("preview", "#preview-card")):
+            self.update_banner_height()
+            for prefix, selector in (
+                ("browser", "#browser"),
+                ("preview", "#preview-card"),
+            ):
                 self.screen_stack[0].query_one(selector).styles.padding = (
                     self.layout_settings[f"{prefix}_padding_y"],
                     self.layout_settings[f"{prefix}_padding_x"],
@@ -240,6 +233,7 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
             for status in self.command_runs.values():
                 await status.stop_process()
             self.docs_server.stop()
+
 
 def run_tui() -> int:
     app = CommandDeck()

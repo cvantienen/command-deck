@@ -15,6 +15,7 @@ from command_deck.core.variables import validate_variables
 LAYOUT_TABLE = "__layout__"
 PREVIEW_WIDGET_IDS = ("description", "command")
 DEFAULT_LAYOUT = {
+    "banner_height": 16,
     "browser_padding_x": 0,
     "browser_padding_y": 0,
     "preview_padding_x": 1,
@@ -40,18 +41,26 @@ def validate_layout(value: object) -> dict[str, object]:
             continue
         if key not in DEFAULT_LAYOUT:
             raise ValueError(f"Unknown layout setting: {key!r}")
-        maximum = 3 if key.endswith("_x") else 1
-        if type(padding) is not int or not 0 <= padding <= maximum:
-            raise ValueError(f"{key} must be an integer from 0 to {maximum}")
+        minimum, maximum = (
+            (8, 20) if key == "banner_height" else (0, 3 if key.endswith("_x") else 1)
+        )
+        if type(padding) is not int or not minimum <= padding <= maximum:
+            raise ValueError(f"{key} must be an integer from {minimum} to {maximum}")
     return dict(value)
 
 
-def load_layout() -> dict[str, int]:
+def load_layout() -> dict[str, object]:
     try:
-        data = tomllib.loads(CONFIG_PATH.read_text(encoding="utf-8")) if CONFIG_PATH.exists() else {}
+        data = (
+            tomllib.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            if CONFIG_PATH.exists()
+            else {}
+        )
         return DEFAULT_LAYOUT | validate_layout(data.get(LAYOUT_TABLE, {}))
     except (OSError, ValueError) as error:
-        raise RuntimeError(f"Could not read layout from {CONFIG_PATH}: {error}") from error
+        raise RuntimeError(
+            f"Could not read layout from {CONFIG_PATH}: {error}"
+        ) from error
 
 
 CONFIG_VERSION = "# command-deck-schema: 2"
@@ -89,13 +98,25 @@ def save_theme(colors: object, *, layout: object = None) -> None:
     spacing = validate_layout(layout) if layout is not None else None
     categories = load_lists()
     saved_layout = load_layout() if spacing is None else DEFAULT_LAYOUT | spacing
-    layout_overrides = {key: value for key, value in saved_layout.items() if value != DEFAULT_LAYOUT[key]}
-    _write_config({THEME_TABLE: overrides, **({LAYOUT_TABLE: layout_overrides} if layout_overrides else {}), **categories})
+    layout_overrides = {
+        key: value
+        for key, value in saved_layout.items()
+        if value != DEFAULT_LAYOUT[key]
+    }
+    _write_config(
+        {
+            THEME_TABLE: overrides,
+            **({LAYOUT_TABLE: layout_overrides} if layout_overrides else {}),
+            **categories,
+        }
+    )
 
 
 def save_lists(categories: dict[str, dict[str, dict[str, object]]]) -> None:
     if THEME_TABLE in categories or LAYOUT_TABLE in categories:
-        raise ValueError("__theme__ and __layout__ are reserved for appearance settings, not categories")
+        raise ValueError(
+            "__theme__ and __layout__ are reserved for appearance settings, not categories"
+        )
     normalized = normalize_categories(categories)
     if CONFIG_PATH.exists():
         existing = tomllib.loads(CONFIG_PATH.read_text(encoding="utf-8"))
@@ -105,7 +126,10 @@ def save_lists(categories: dict[str, dict[str, dict[str, object]]]) -> None:
                 **normalized,
             }
         if LAYOUT_TABLE in existing:
-            normalized = {LAYOUT_TABLE: validate_layout(existing[LAYOUT_TABLE]), **normalized}
+            normalized = {
+                LAYOUT_TABLE: validate_layout(existing[LAYOUT_TABLE]),
+                **normalized,
+            }
     _write_config(normalized)
 
 
@@ -233,8 +257,13 @@ def load_lists() -> dict[str, dict[str, dict[str, object]]]:
                 )
                 categories = normalize_categories(raw_data)
                 save_lists(categories)
-                if source != legacy_path and (THEME_TABLE in raw_data or LAYOUT_TABLE in raw_data):
-                    save_theme(raw_data.get(THEME_TABLE, {}), layout=raw_data.get(LAYOUT_TABLE, {}))
+                if source != legacy_path and (
+                    THEME_TABLE in raw_data or LAYOUT_TABLE in raw_data
+                ):
+                    save_theme(
+                        raw_data.get(THEME_TABLE, {}),
+                        layout=raw_data.get(LAYOUT_TABLE, {}),
+                    )
             except (OSError, ValueError) as error:
                 raise RuntimeError(
                     f"Could not migrate or seed {source}: {error}"
@@ -260,7 +289,9 @@ def load_lists() -> dict[str, dict[str, dict[str, object]]]:
         data = normalize_categories(raw_data)
         needs_upgrade = CONFIG_VERSION not in contents.splitlines()[:2]
         command_data = {
-            key: value for key, value in raw_data.items() if key not in (THEME_TABLE, LAYOUT_TABLE)
+            key: value
+            for key, value in raw_data.items()
+            if key not in (THEME_TABLE, LAYOUT_TABLE)
         }
         if data != command_data or needs_upgrade:
             save_lists(data)

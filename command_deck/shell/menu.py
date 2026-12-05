@@ -10,7 +10,7 @@ from command_deck.core.config import load_lists, save_lists
 from command_deck.interface.display import (
     Style,
     paint,
-    print_header,
+    clear_screen,
     print_section,
     print_command_menu,
     print_settings,
@@ -174,7 +174,7 @@ def edit_menu() -> None:
         config.CONFIG_PATH.stat().st_mtime_ns if config.CONFIG_PATH.exists() else None
     )
     while True:
-        print_header()
+        clear_screen()
         print_section("SETTINGS & CONFIG", Style.YELLOW)
         print("  C  ✚  Create a command option")
         print("  A  ⤷  Append command to an option (&&)")
@@ -216,7 +216,7 @@ def main() -> int:
             print(paint(str(error), Style.RED), file=sys.stderr)
             return 1
 
-        print_header()
+        clear_screen()
         print_section("RUN COMMANDS", Style.GREEN)
         if not categories:
             print(paint("  No categories configured yet.", Style.DIM))

@@ -26,7 +26,7 @@ class TerminalTests(unittest.TestCase):
         ) as start:
             from command_deck.__main__ import main
 
-            self.assertEqual(main(), 0)
+            self.assertEqual(main([]), 0)
             start.assert_called_once()
         with patch.dict(
             "os.environ",
@@ -35,7 +35,11 @@ class TerminalTests(unittest.TestCase):
                 terminal.PANE_ENV: "%7",
                 "COMMAND_DECK_SHELL_PANE": "%7",
             },
-        ), patch.object(terminal.sys.stdin, "isatty", return_value=True), patch.object(
+        ), patch(
+            "command_deck.__main__.wait_for_terminal_client"
+        ) as wait, patch.object(
+            terminal.sys.stdin, "isatty", return_value=True
+        ), patch.object(
             terminal.sys.stdout, "isatty", return_value=True
         ), patch(
             "command_deck.__main__.owned_session", return_value=("$42", "%7")
@@ -47,8 +51,56 @@ class TerminalTests(unittest.TestCase):
             from command_deck.__main__ import main
 
             with self.assertRaises(KeyboardInterrupt):
-                main()
+                main([])
             call.assert_called_once_with("kill-session", "-t", "$42")
+            wait.assert_called_once_with("$42")
+
+    def test_banner_only_bypasses_tmux_even_in_owned_workspace(self):
+        from command_deck.__main__ import main
+
+        with patch.object(
+            terminal.sys.stdin, "isatty", return_value=True
+        ), patch.object(terminal.sys.stdout, "isatty", return_value=True), patch(
+            "command_deck.interface.banner_app.run_banner", return_value=0
+        ) as banner, patch(
+            "command_deck.__main__.start_workspace"
+        ) as workspace, patch(
+            "command_deck.__main__.owned_session"
+        ) as owner:
+            self.assertEqual(main(["--banner-only"]), 0)
+            banner.assert_called_once_with()
+            workspace.assert_not_called()
+            owner.assert_not_called()
+        with patch.object(
+            terminal.sys.stdin, "isatty", return_value=False
+        ), contextlib.redirect_stderr(io.StringIO()) as output:
+            self.assertEqual(main(["--banner-only"]), 1)
+            self.assertIn("interactive terminal", output.getvalue())
+
+    def test_no_banner_option_reaches_workspace_startup(self):
+        from command_deck.__main__ import main
+
+        with patch.dict(os.environ, {}, clear=True), patch.object(
+            terminal.sys.stdin, "isatty", return_value=True
+        ), patch.object(terminal.sys.stdout, "isatty", return_value=True), patch(
+            "command_deck.__main__.start_workspace", return_value=0
+        ) as workspace:
+            self.assertEqual(main(["--no-banner"]), 0)
+            self.assertEqual(os.environ["COMMAND_DECK_NO_BANNER"], "1")
+            workspace.assert_called_once()
+
+    def test_ui_waits_for_attached_terminal_before_startup(self):
+        with patch.object(
+            terminal, "tmux", side_effect=["0", "0", "1"]
+        ) as query, patch.object(terminal.time, "sleep") as sleep:
+            terminal.wait_for_terminal_client("$42")
+            self.assertEqual(query.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+        with patch.object(terminal, "tmux", return_value="0"), patch.object(
+            terminal.time, "monotonic", side_effect=[0, 16]
+        ):
+            with self.assertRaisesRegex(RuntimeError, "No terminal client"):
+                terminal.wait_for_terminal_client("$42")
 
     def test_workspace_creates_top_ui_and_bottom_shell_with_current_interpreter(self):
         def output(*args, **kwargs):
@@ -66,6 +118,24 @@ class TerminalTests(unittest.TestCase):
         self.assertIn(terminal.sys.executable, split[-1])
         self.assertIn("COMMAND_DECK_SHELL_PANE=%7", split[-1])
         attach.assert_called_once_with(["tmux", "attach-session", "-t", "$42"])
+
+    def test_workspace_forwards_hide_banner_flag_to_ui_process(self):
+        with patch.dict(
+            os.environ, {"COMMAND_DECK_NO_BANNER": "1"}, clear=True
+        ), patch.object(terminal.shutil, "which", return_value="tmux"), patch.object(
+            terminal,
+            "tmux",
+            side_effect=lambda *args, **kwargs: (
+                "$42\t%7" if args[0] == "new-session" else ""
+            ),
+        ) as calls, patch.object(
+            terminal.subprocess, "call", return_value=0
+        ):
+            terminal.start_workspace()
+        split = next(
+            call.args for call in calls.call_args_list if call.args[0] == "split-window"
+        )
+        self.assertEqual(shlex.split(split[-1])[-1], "--no-banner")
 
     def test_workspace_failure_cleans_created_session_and_nested_launch_switches(self):
         def output(*args, **kwargs):

@@ -26,13 +26,16 @@ class TuiBrowserMixin:
     def preview_category(self, category):
         self.preview_selection = None
         heading = self.query_one("#preview-title", Static)
-        heading.update(Text(category or "No commands", no_wrap=True, overflow="ellipsis"))
+        heading.update(
+            Text(category or "No commands", no_wrap=True, overflow="ellipsis")
+        )
         heading.tooltip = category
         preview = self.query_one("#preview", Static)
         preview.tooltip = None
         preview.update(
             "Click a category heading or press Enter to expand/collapse it."
-            if category else "No matching commands. Use New to create one."
+            if category
+            else "No matching commands. Use New to create one."
         )
         self.query_one("#preview-scroll").scroll_home(animate=False)
 
@@ -54,7 +57,6 @@ class TuiBrowserMixin:
         selected = self.selected()
         focused_category = self.category_rows.get(table.cursor_row)
         table.clear()
-        self.rows = []
         self.table_rows = []
         self.category_rows = {}
         self.collapsed_categories.intersection_update(self.categories)
@@ -74,16 +76,17 @@ class TuiBrowserMixin:
             )
             for title in entries:
                 entry = (name, title)
-                self.rows.append(entry)
                 if collapsed:
                     continue
                 self.table_rows.append(entry)
-                table.add_row(Text(
-                    title.replace("\n", " "),
-                    style=self.theme_colors["text"],
-                    no_wrap=True,
-                    overflow="ellipsis",
-                ))
+                table.add_row(
+                    Text(
+                        title.replace("\n", " "),
+                        style=self.theme_colors["text"],
+                        no_wrap=True,
+                        overflow="ellipsis",
+                    )
+                )
         target = next(
             (row for row, name in self.category_rows.items() if name == category),
             None,
@@ -91,14 +94,19 @@ class TuiBrowserMixin:
         if target is None:
             target = next(
                 (
-                    row for row, entry in enumerate(self.table_rows)
+                    row
+                    for row, entry in enumerate(self.table_rows)
                     if entry is not None and entry[:2] == selected
                 ),
                 None,
             )
         if target is None and focused_category is not None:
             target = next(
-                (row for row, name in self.category_rows.items() if name == focused_category),
+                (
+                    row
+                    for row, name in self.category_rows.items()
+                    if name == focused_category
+                ),
                 None,
             )
         if target is None:
@@ -204,9 +212,7 @@ class TuiBrowserMixin:
         ]
         if rendered_widgets:
             layout = Group(*rendered_widgets)
-            options = self.console.options.update(
-                width=max(1, content.region.width)
-            )
+            options = self.console.options.update(width=max(1, content.region.width))
             rendered = Text()
             for segment in self.console.render(layout, options):
                 if segment.text:

@@ -12,11 +12,13 @@ from command_deck.interface.dialogs import (
     CommandVariables,
     CommandStatus,
     ConfirmRun,
-    HistoryViewer,
-    RecentCommands,
 )
 from command_deck.shell import history
-from command_deck.shell.terminal import command_for_details, launch_in_terminal, paste_into_shell
+from command_deck.shell.terminal import (
+    command_for_details,
+    launch_in_terminal,
+    paste_into_shell,
+)
 
 
 class TuiExecutionMixin:
@@ -244,7 +246,5 @@ class TuiExecutionMixin:
         )
         self.push_screen(
             ConfirmRun(title, command),
-            lambda approved: (
-                self.launch_confirmed(selections) if approved else None
-            ),
+            lambda approved: (self.launch_confirmed(selections) if approved else None),
         )

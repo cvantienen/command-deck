@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 
@@ -12,10 +13,33 @@ from command_deck.shell.terminal import (
     owned_session,
     start_workspace,
     tmux,
+    wait_for_terminal_client,
 )
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Command Deck terminal interface")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--banner-only",
+        action="store_true",
+        help="Play animations in this terminal without creating a tmux workspace",
+    )
+    modes.add_argument(
+        "--no-banner",
+        action="store_true",
+        help="Hide the animation in the command workspace",
+    )
+    args = parser.parse_args(argv)
+    if args.banner_only:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print("--banner-only requires an interactive terminal.", file=sys.stderr)
+            return 1
+        from command_deck.interface.banner_app import run_banner
+
+        return run_banner()
+    if args.no_banner:
+        os.environ["COMMAND_DECK_NO_BANNER"] = "1"
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         from command_deck.shell.menu import main as printed_menu
 
@@ -28,6 +52,7 @@ def main() -> int:
             return 1
     session, _ = owned_session()
     try:
+        wait_for_terminal_client(session)
         from command_deck.interface.tui import run_tui
 
         return run_tui()

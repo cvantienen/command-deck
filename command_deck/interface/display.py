@@ -56,56 +56,9 @@ PALETTE = (
 )
 
 
-def gradient_color(position: int, width: int) -> tuple[int, int, int]:
-    progress = position / max(width - 1, 1) * (len(PALETTE) - 1)
-    start = min(int(progress), len(PALETTE) - 2)
-    fraction = progress - start
-    first = tuple(int(PALETTE[start][offset : offset + 2], 16) for offset in (1, 3, 5))
-    second = tuple(
-        int(PALETTE[start + 1][offset : offset + 2], 16) for offset in (1, 3, 5)
-    )
-    return tuple(round(a + (b - a) * fraction) for a, b in zip(first, second))
-
-
-def rainbow(text: str) -> str:
-    if not Style.enabled:
-        return text
-    colored = []
-    for index, character in enumerate(text):
-        red, green, blue = gradient_color(index, len(text))
-        colored.append(f"\033[38;2;{red};{green};{blue}m{character}")
-    return "".join(colored) + Style.RESET
-
-
 def clear_screen() -> None:
     if sys.stdout.isatty():
         print("\033[2J\033[H", end="")
-
-
-def print_header() -> None:
-    clear_screen()
-    width = max(4, min(CONSOLE.width if CONSOLE is not None else 46, 100))
-    lines = [
-        line[:width] for line in (
-            r"       __       __       __       __",
-            r"  ____/  \_____/  \_____/  \_____/  \___",
-            r" <o___   /     \__/     \__/     \__/   `--<",
-        )
-    ]
-    neon = ("#ff00ff", "#ff1493", "#ff8000", "#ffff00", "#00ff80", "#00ffff", "#4080ff")
-
-    if CONSOLE is not None:
-        header = Text()
-        for row, line in enumerate(lines):
-            for column, character in enumerate(line):
-                color = neon[column * len(neon) // max(1, len(line))]
-                header.append(character, style=f"bold {color}")
-            if row < len(lines) - 1:
-                header.append("\n")
-        CONSOLE.print(header)
-    else:
-        for line in lines:
-            print(rainbow(line))
 
 
 def print_section(title: str, color: str) -> None:
@@ -143,7 +96,7 @@ def print_command_menu(categories: dict[str, dict[str, dict[str, object]]]) -> N
                     "\n⌂ Start in: " + details["starting_path"], style="dim cyan"
                 )
             label.append(
-                "\n↗ Separate window • default profile",
+                "\n↗ Run target: bottom tmux shell",
                 style=color,
             )
             table.add_row(label)
@@ -226,7 +179,7 @@ def show_command_help(
             f"cd -- {shlex.quote(str(details['starting_path']))} && " + command
         )
     if CONSOLE is not None:
-        window_mode = "Separate window • default profile"
+        run_target = "Run target: bottom tmux shell"
         CONSOLE.print(
             Panel(
                 Group(
@@ -243,7 +196,7 @@ def show_command_help(
                         word_wrap=True,
                         background_color="default",
                     ),
-                    Text(window_mode, style="cyan"),
+                    Text(run_target, style="cyan"),
                 ),
                 title=Text(f"{category} / {title}", style="bold"),
                 border_style="cyan",

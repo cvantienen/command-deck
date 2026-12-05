@@ -23,18 +23,25 @@ class InterfaceTests(unittest.TestCase):
             }
         }
 
-    @unittest.skipIf(hub.CONSOLE is None, "Rich is not installed")
-    def test_header_has_neon_ascii_snake_and_no_title(self):
-        from rich.console import Console
-        console = Console(file=io.StringIO(), width=45)
-        with patch.object(hub, "CONSOLE", console), patch.object(hub, "clear_screen"), patch.object(console, "print") as render:
-            hub.print_header()
-        art = render.call_args.args[0]
-        self.assertIn("<o", art.plain)
-        self.assertTrue(art.plain.isascii())
-        self.assertNotIn("COMMAND", art.plain)
-        self.assertTrue(all(len(line) <= 45 for line in art.plain.splitlines()))
-        self.assertGreater(len({str(span.style) for span in art.spans}), 5)
+    def test_plain_menus_clear_screen_without_decorative_banner(self):
+        for entry_point, choice, section in (
+            (menu.main, "q", "RUN COMMANDS"),
+            (menu.edit_menu, "b", "SETTINGS & CONFIG"),
+        ):
+            with self.subTest(menu=entry_point.__name__), patch.object(
+                menu, "load_lists", return_value={}
+            ), patch.object(menu, "read_input", return_value=choice), patch.object(
+                menu, "clear_screen"
+            ) as clear, patch.object(
+                hub, "CONSOLE", None
+            ), contextlib.redirect_stdout(
+                io.StringIO()
+            ) as output:
+                entry_point()
+            clear.assert_called_once()
+            self.assertIn(section, output.getvalue())
+            self.assertNotIn("<o", output.getvalue())
+            self.assertNotIn("____/", output.getvalue())
 
     @unittest.skipIf(hub.CONSOLE is None, "Rich is not installed")
     def test_rich_menu_wraps_and_preserves_literal_text(self):
@@ -48,7 +55,8 @@ class InterfaceTests(unittest.TestCase):
         rendered = output.getvalue()
         self.assertIn("Example [bold]", rendered)
         self.assertIn("Start in: /tmp/project folder", rendered)
-        self.assertIn("Separate window", rendered)
+        self.assertIn("bottom tmux shell", rendered)
+        self.assertNotIn("Separate window", rendered)
         self.assertNotIn("11", rendered)
 
     @unittest.skipIf(hub.CONSOLE is None, "Rich is not installed")
@@ -67,7 +75,8 @@ class InterfaceTests(unittest.TestCase):
             output.getvalue(),
         )
         self.assertIn("Start in: /tmp/project folder", output.getvalue())
-        self.assertIn("default profile", output.getvalue())
+        self.assertIn("Run target: bottom tmux shell", output.getvalue())
+        self.assertNotIn("default profile", output.getvalue())
         run.assert_not_called()
 
     def test_fallback_menu_and_help(self):
@@ -97,7 +106,9 @@ class InterfaceTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(
             inputs.select, "select", return_value=([9], [], [])
-        ), patch.object(inputs.os, "read", side_effect=keys), contextlib.redirect_stdout(
+        ), patch.object(
+            inputs.os, "read", side_effect=keys
+        ), contextlib.redirect_stdout(
             output
         ):
             self.assertEqual(inputs._read_keypresses(9), "Caf")
@@ -113,10 +124,20 @@ class InterfaceTests(unittest.TestCase):
         with patch.object(
             menu, "load_lists", return_value=self.categories
         ), patch.object(
-            menu, "read_input", side_effect=[
-                "11", "run", "Development [literal]", "Example [bold]", "n",
-                "run", "Development [literal]", "Example [bold]", "y", "q",
-            ]
+            menu,
+            "read_input",
+            side_effect=[
+                "11",
+                "run",
+                "Development [literal]",
+                "Example [bold]",
+                "n",
+                "run",
+                "Development [literal]",
+                "Example [bold]",
+                "y",
+                "q",
+            ],
         ), patch.object(
             menu, "pause"
         ), patch.object(
@@ -132,28 +153,51 @@ class InterfaceTests(unittest.TestCase):
         self.assertIn("denied", output.getvalue())
 
     def test_plain_preview_uses_exact_names_without_launching(self):
-        with patch.object(menu, "load_lists", return_value=self.categories), patch.object(
-            menu, "read_input", side_effect=[
-                "preview", "Development [literal]", "Example [bold]", "q",
-            ]
-        ), patch.object(menu, "pause"), patch.object(
+        with patch.object(
+            menu, "load_lists", return_value=self.categories
+        ), patch.object(
+            menu,
+            "read_input",
+            side_effect=[
+                "preview",
+                "Development [literal]",
+                "Example [bold]",
+                "q",
+            ],
+        ), patch.object(
+            menu, "pause"
+        ), patch.object(
             menu, "show_command_help"
-        ) as preview, patch.object(menu, "launch_in_terminal") as launch, contextlib.redirect_stdout(io.StringIO()):
+        ) as preview, patch.object(
+            menu, "launch_in_terminal"
+        ) as launch, contextlib.redirect_stdout(
+            io.StringIO()
+        ):
             self.assertEqual(menu.main(), 0)
-        preview.assert_called_once_with(self.categories, "Development [literal]", "Example [bold]")
+        preview.assert_called_once_with(
+            self.categories, "Development [literal]", "Example [bold]"
+        )
         launch.assert_not_called()
 
     def test_name_selection_disambiguates_duplicate_command_titles(self):
         categories = {"First": {"Same": {}}, "Second": {"Same": {}}}
-        with patch.object(menu, "read_input", side_effect=["Second", "Same"]), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(menu.select_command_option(categories, "Run"), ("Second", "Same"))
-        with patch.object(menu, "read_input", return_value="21"), contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(
+            menu, "read_input", side_effect=["Second", "Same"]
+        ), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                menu.select_command_option(categories, "Run"), ("Second", "Same")
+            )
+        with patch.object(
+            menu, "read_input", return_value="21"
+        ), contextlib.redirect_stdout(io.StringIO()):
             self.assertIsNone(menu.select_command_option(categories, "Run"))
 
     def test_help_shortcut_does_not_launch(self):
         with patch.object(
             menu, "load_lists", return_value=self.categories
-        ), patch.object(menu, "read_input", side_effect=["h", "q"]), patch.object(menu, "pause"), patch.object(
+        ), patch.object(menu, "read_input", side_effect=["h", "q"]), patch.object(
+            menu, "pause"
+        ), patch.object(
             menu, "show_usage"
         ) as guide, patch.object(
             menu, "launch_in_terminal"

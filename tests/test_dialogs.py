@@ -24,9 +24,15 @@ class DialogTests(DeckTestCase):
             app.screen.query_one("#layout-browser-padding-x", Select).value = 2
             app.screen.query_one("#layout-preview-padding-y", Select).value = 1
             await pilot.pause()
-            self.assertEqual(app.screen_stack[0].query_one("#browser").styles.padding.left, 2)
-            self.assertEqual(app.screen_stack[0].query_one("#preview-card").styles.padding.top, 1)
-            self.assertIn("Unsaved", str(app.screen.query_one("#settings-state").render()))
+            self.assertEqual(
+                app.screen_stack[0].query_one("#browser").styles.padding.left, 2
+            )
+            self.assertEqual(
+                app.screen_stack[0].query_one("#preview-card").styles.padding.top, 1
+            )
+            self.assertIn(
+                "Unsaved", str(app.screen.query_one("#settings-state").render())
+            )
             await pilot.press("escape")
             self.assertEqual(app.layout_settings, config.DEFAULT_LAYOUT)
             await pilot.press("ctrl+a")
@@ -37,7 +43,9 @@ class DialogTests(DeckTestCase):
             await pilot.click("#theme-save")
             await pilot.pause()
             self.assertEqual(config.load_layout()["browser_padding_x"], 2)
-            self.assertEqual(config.load_lists()["Development"]["Sample"]["commands"], ["echo demo"])
+            self.assertEqual(
+                config.load_lists()["Development"]["Sample"]["commands"], ["echo demo"]
+            )
             await pilot.press("ctrl+a")
             app.screen.query_one("#settings-section", Select).value = "Panel padding"
             await pilot.pause()
@@ -58,7 +66,7 @@ class DialogTests(DeckTestCase):
         self.path.write_text(config.tomli_w.dumps(self.data))
         app = CommandDeck()
         with patch(
-            "command_deck.interface.tui.launch_in_terminal"
+            "command_deck.interface.tui_execution.launch_in_terminal"
         ) as launch, patch.object(app, "suspend"), patch.object(
             app, "notify"
         ) as notices:
@@ -200,7 +208,9 @@ class DialogTests(DeckTestCase):
             await pilot.click("#palette-color-0")
             await pilot.pause()
             self.assertEqual(app.theme_colors["accent"], "#f2cdcd")
-            self.assertEqual(app.theme_colors["primary"], deck_theme.DEFAULT_COLORS["primary"])
+            self.assertEqual(
+                app.theme_colors["primary"], deck_theme.DEFAULT_COLORS["primary"]
+            )
             before = dict(app.theme_colors)
             screen.query_one("#settings-palette", Select).value = "Vivid"
             await pilot.pause()
@@ -209,7 +219,9 @@ class DialogTests(DeckTestCase):
             await pilot.press("enter")
             await pilot.pause()
             self.assertEqual(app.theme_colors["accent"], "#ec4899")
-            self.assertEqual(str(screen.query_one("#palette-color-1", Button).label), "✓")
+            self.assertEqual(
+                str(screen.query_one("#palette-color-1", Button).label), "✓"
+            )
             self.assertEqual(
                 screen.query_one("#palette-color-1", Button).styles.background.rgb,
                 (236, 72, 153),
@@ -227,7 +239,9 @@ class DialogTests(DeckTestCase):
             await pilot.click("#pick-primary")
             screen.query_one("#theme-primary", Input).value = "#123456"
             await pilot.pause()
-            self.assertEqual(screen.query_one("#settings-selected-hex", Input).value, "#123456")
+            self.assertEqual(
+                screen.query_one("#settings-selected-hex", Input).value, "#123456"
+            )
             screen.query_one("#settings-selected-hex", Input).value = "#123"
             await pilot.pause()
             self.assertTrue(screen.query_one("#theme-save", Button).disabled)
@@ -235,7 +249,9 @@ class DialogTests(DeckTestCase):
             await pilot.click("#palette-color-0")
             await pilot.pause()
             self.assertFalse(screen.query_one("#theme-save", Button).disabled)
-            self.assertEqual(screen.query_one("#settings-selected-hex", Input).value, "#ef4444")
+            self.assertEqual(
+                screen.query_one("#settings-selected-hex", Input).value, "#ef4444"
+            )
             screen.query_one("#settings-selected-hex", Input).value = "#654321"
             await pilot.pause()
             self.assertEqual(app.theme_colors["primary"], "#654321")
@@ -253,7 +269,12 @@ class DialogTests(DeckTestCase):
             self.assertTrue(
                 screen.query_one("#theme-terminal-focus-border").is_on_screen
             )
-            for selector in ("#theme-save", "#theme-cancel", "#palette-color-11", "#settings-selected-hex"):
+            for selector in (
+                "#theme-save",
+                "#theme-cancel",
+                "#palette-color-11",
+                "#settings-selected-hex",
+            ):
                 widget = screen.query_one(selector)
                 self.assertLess(widget.region.bottom, 24)
                 self.assertLessEqual(widget.region.right, 80)
@@ -314,7 +335,12 @@ class DialogTests(DeckTestCase):
             await pilot.pause()
             self.assertTrue(screen.query_one("#settings-body").has_class("compact"))
             self.assertGreaterEqual(editor.region.y, content.region.bottom)
-            for selector in ("#theme-save", "#theme-cancel", "#palette-color-11", "#settings-selected-hex"):
+            for selector in (
+                "#theme-save",
+                "#theme-cancel",
+                "#palette-color-11",
+                "#settings-selected-hex",
+            ):
                 widget = screen.query_one(selector)
                 self.assertTrue(widget.is_on_screen)
                 self.assertLessEqual(widget.region.right, 70)
@@ -374,7 +400,9 @@ class DialogTests(DeckTestCase):
                         clipboard.call_args.kwargs["input"], "printf 'Café'".encode()
                     )
                     self.assertTrue(app.screen.query("#recent-dialog"))
-                with patch("command_deck.interface.tui.paste_into_shell") as send:
+                with patch(
+                    "command_deck.interface.tui_execution.paste_into_shell"
+                ) as send:
                     await pilot.click("#recent-paste-1")
                     await pilot.pause()
                     send.assert_called_once_with("echo older")
@@ -421,13 +449,13 @@ class DialogTests(DeckTestCase):
                 await pilot.press("escape")
                 await pilot.pause()
                 with patch(
-                    "command_deck.interface.tui.paste_into_shell",
+                    "command_deck.interface.tui_execution.paste_into_shell",
                     side_effect=ValueError("control characters"),
                 ), patch.object(app, "notify") as notify:
                     app.paste_recent_command("echo first\necho second")
                     self.assertIn("control characters", notify.call_args.args[0])
                 with patch(
-                    "command_deck.interface.tui.paste_into_shell",
+                    "command_deck.interface.tui_execution.paste_into_shell",
                     side_effect=RuntimeError("bottom pane is busy"),
                 ), patch.object(app, "notify") as notify:
                     app.paste_recent_command("echo safe")
@@ -474,9 +502,7 @@ class DialogTests(DeckTestCase):
                 for segment in strip
                 if description_word in segment.text
             )
-            self.assertEqual(
-                description_segment.style.color.triplet, (68, 85, 102)
-            )
+            self.assertEqual(description_segment.style.color.triplet, (68, 85, 102))
             self.assertFalse(app.query("#mini-terminal"))
             self.assertEqual(
                 app.theme_colors["terminal_text"], overrides["terminal_text"]
@@ -516,10 +542,16 @@ class DialogTests(DeckTestCase):
             )
             await pilot.pause(1.2)
             self.assertEqual(app.theme_colors, deck_theme.palette())
-            self.assertIn("Config error", "\n".join(notification.message for notification in app._notifications))
+            self.assertIn(
+                "Config error",
+                "\n".join(notification.message for notification in app._notifications),
+            )
             app.set_status("Other message")
             await pilot.pause(1.2)
-            self.assertIn("Other message", "\n".join(notification.message for notification in app._notifications))
+            self.assertIn(
+                "Other message",
+                "\n".join(notification.message for notification in app._notifications),
+            )
 
     async def test_theme_live_reload_and_invalid_colors_retain_last_valid_ui(self):
         app = CommandDeck()
@@ -558,7 +590,8 @@ class DialogTests(DeckTestCase):
             )
             self.assertIn("Themed command", app.categories["Development"])
             self.assertIn(
-                "Config error", "\n".join(notification.message for notification in app._notifications)
+                "Config error",
+                "\n".join(notification.message for notification in app._notifications),
             )
 
     async def test_new_command_does_not_save_obsolete_window_setting(self):
@@ -616,7 +649,9 @@ class DialogTests(DeckTestCase):
         )
         self.path.write_text(config.tomli_w.dumps(self.data))
         app = CommandDeck()
-        with patch("command_deck.interface.tui.launch_in_terminal") as terminal:
+        with patch(
+            "command_deck.interface.tui_execution.launch_in_terminal"
+        ) as terminal:
             async with app.run_test(size=(100, 35), notifications=True) as pilot:
                 app.screen_stack[0].query_one("#command-table").focus()
                 await pilot.press("enter")
@@ -624,7 +659,11 @@ class DialogTests(DeckTestCase):
                 self.assertEqual(len(app.screen_stack), 1)
                 run = app.command_runs[1]
                 self.assertIn("line-39", run.output_text)
-                toast = next(toast for toast in app.query("Toast") if "View output" in str(toast.render()))
+                toast = next(
+                    toast
+                    for toast in app.query("Toast")
+                    if "View output" in str(toast.render())
+                )
                 self.assertGreaterEqual(toast.region.y, app.size.height // 2)
                 self.assertIn("View output", str(toast.render()))
                 rendered = toast.render_lines(Region(0, 0, *toast.region.size))
@@ -741,7 +780,9 @@ class DialogTests(DeckTestCase):
             config.CONFIG_VERSION + "\n" + config.tomli_w.dumps(self.data)
         )
         app = CommandDeck()
-        with patch("command_deck.interface.tui.launch_in_terminal") as terminal:
+        with patch(
+            "command_deck.interface.tui_execution.launch_in_terminal"
+        ) as terminal:
             async with app.run_test(size=(100, 35)) as pilot:
                 await pilot.pause()
                 app.screen_stack[0].query_one("#command-table").focus()
@@ -813,7 +854,11 @@ class DialogTests(DeckTestCase):
                     break
             await pilot.pause(app.command_runs[1].SUCCESS_DELAY + 0.1)
             self.assertTrue(list(app._notifications))
-            toast = next(toast for toast in app.query("Toast") if "completed successfully" in str(toast.render()))
+            toast = next(
+                toast
+                for toast in app.query("Toast")
+                if "completed successfully" in str(toast.render())
+            )
             self.assertIn("completed successfully", str(toast.render()))
             await pilot.click(toast, offset=(2, 0))
             await pilot.pause()
@@ -930,7 +975,10 @@ class DialogTests(DeckTestCase):
             await pilot.pause()
             self.assertEqual(app.categories["External"], {})
             self.assertIn(history.POPULAR_CATEGORY, app.categories)
-            self.assertNotIn(history.POPULAR_CATEGORY, [row[0] for row in app.rows])
+            self.assertNotIn(
+                history.POPULAR_CATEGORY,
+                [row[0] for row in app.table_rows if row is not None],
+            )
 
     async def test_new_command_requires_an_editable_category(self):
         self.path.write_text("")
@@ -941,7 +989,8 @@ class DialogTests(DeckTestCase):
             await pilot.pause()
             self.assertFalse(app.screen.query("#dialog"))
             self.assertIn(
-                "Create a category", "\n".join(notification.message for notification in app._notifications)
+                "Create a category",
+                "\n".join(notification.message for notification in app._notifications),
             )
 
     async def test_dialog_does_not_overwrite_external_changes(self):
