@@ -3,7 +3,6 @@
 from pathlib import Path
 
 from rich.console import Group
-from rich.panel import Panel
 from rich.style import Style
 from rich.syntax import Syntax
 from rich.text import Span, Text
@@ -38,6 +37,8 @@ class TuiBrowserMixin:
             else "No matching commands. Use New to create one."
         )
         self.query_one("#preview-scroll").scroll_home(animate=False)
+        if hasattr(self, "sync_workspace"):
+            self.sync_workspace()
 
     def highlighted(self, event):
         if not event.data_table.is_mounted or not self.query("#preview"):
@@ -191,19 +192,15 @@ class TuiBrowserMixin:
         content = base_screen.query_one("#preview", Static)
         content.tooltip = starting_path or None
         widget_renderers = {
-            "description": lambda: Panel(
+            "description": lambda: Group(
+                Text("Description", style=self.theme_colors["secondary"]),
                 description,
-                title="Description",
-                padding=(0, 1),
-                border_style=self.theme_colors["secondary"],
-                expand=True,
+                Text(),
             ),
-            "command": lambda: Panel(
+            "command": lambda: Group(
+                Text("Command", style=self.theme_colors["primary"]),
                 highlighted,
-                title="Command",
-                padding=(0, 1),
-                border_style=self.theme_colors["primary"],
-                expand=True,
+                Text(),
             ),
         }
         rendered_widgets = [
@@ -227,3 +224,5 @@ class TuiBrowserMixin:
             )
         if scroll_to_top:
             base_screen.query_one("#preview-scroll").scroll_home(animate=False)
+        if hasattr(self, "sync_workspace"):
+            self.sync_workspace()

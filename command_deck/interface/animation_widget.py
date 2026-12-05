@@ -1,12 +1,13 @@
 """Bounded local GIF/APNG playback using colored Unicode half-blocks."""
 
 from collections import OrderedDict
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from random import shuffle
 from time import perf_counter
 
-from PIL import Image, ImageOps
+from PIL import Image
 from rich.style import Style
 from rich.text import Text
 from textual import work
@@ -34,7 +35,8 @@ def load_animation(path: Path) -> tuple[AnimationFrame, ...]:
             raise ValueError(
                 f"Animation exceeds the {MAX_PIXELS:,}-pixel per-frame limit"
             )
-        frame_count = getattr(source, "n_frames", 1)
+        first_frame = 1 if source.info.get("default_image", False) else 0
+        frame_count = getattr(source, "n_frames", 1) - first_frame
         if frame_count > MAX_FRAMES:
             raise ValueError(f"Animation exceeds the {MAX_FRAMES}-frame limit")
         frame_bytes = source.width * source.height * 4
@@ -43,7 +45,8 @@ def load_animation(path: Path) -> tuple[AnimationFrame, ...]:
                 f"Animation exceeds the {MAX_DECODED_BYTES / (1024 * 1024):g} MiB decoded-frame memory budget"
             )
         # Pillow composites GIF disposal and APNG blend/dispose operations while seeking.
-        for index in range(frame_count):
+        # An APNG default image is a still preview, not part of the animation.
+        for index in range(first_frame, first_frame + frame_count):
             source.seek(index)
             image = source.convert("RGBA")
             decoded_bytes += image.width * image.height * 4
@@ -57,23 +60,65 @@ def load_animation(path: Path) -> tuple[AnimationFrame, ...]:
     return tuple(frames)
 
 
-def render_frame(image: Image.Image, width: int, height: int) -> Text:
+def render_frame(
+    image: Image.Image, width: int, height: int, *, square=True, source_pixels=False,
+    fixed_width: int | None = None,
+) -> Text:
+    """Render fitted artwork or centered source pixels clipped to the viewport."""
     text = Text(no_wrap=True, overflow="crop")
     if width <= 0 or height <= 0:
         return text
-    target = (width, height * 2)
+    if fixed_width is not None:
+        target_width = max(1, min(fixed_width, image.width))
+        target_height = max(1, round(image.height * target_width / image.width))
+        with image.resize(
+            (target_width, target_height), resample=Image.Resampling.LANCZOS
+        ) as fitted:
+            return render_frame(fitted, width, height, source_pixels=True)
+    side = min(width, height * 2)
+    canvas_width, canvas_height = (
+        (side, side) if square and not source_pixels else (width, height * 2)
+    )
     styles = {}
-    with ImageOps.fit(
-        image, target, method=Image.Resampling.LANCZOS, centering=(0.5, 1.0)
-    ) as pixels:
+    scale = min(canvas_width / image.width, canvas_height / image.height)
+    fitted_size = (
+        max(1, min(canvas_width, round(image.width * scale))),
+        max(1, min(canvas_height, round(image.height * scale))),
+    )
+    with ExitStack() as stack:
+        original = stack.enter_context(image.convert("RGBA"))
+        pixels = stack.enter_context(
+            Image.new("RGBA", (canvas_width, canvas_height + canvas_height % 2))
+        )
+        if source_pixels:
+            visible_width = min(canvas_width, original.width)
+            visible_height = min(canvas_height, original.height)
+            left = (original.width - visible_width) // 2
+            top = (original.height - visible_height) // 2
+            fitted = stack.enter_context(
+                original.crop((left, top, left + visible_width, top + visible_height))
+            )
+            position = (
+                (canvas_width - visible_width) // 2,
+                (canvas_height - visible_height) // 2,
+            )
+        else:
+            fitted = stack.enter_context(
+                original.resize(fitted_size, resample=Image.Resampling.LANCZOS)
+            )
+            position = (
+                (canvas_width - fitted.width) // 2,
+                (canvas_height - fitted.height) // 2,
+            )
+        pixels.paste(fitted, position)
         data = pixels.load()
-        for row in range(height):
+        for row in range((canvas_height + 1) // 2):
             if row:
                 text.append("\n")
             run_character = None
             run_style = None
             run_length = 0
-            for column in range(width):
+            for column in range(canvas_width):
                 top = data[column, row * 2]
                 bottom = data[column, row * 2 + 1]
                 foreground = top[:3] if top[3] >= 128 else None
@@ -105,9 +150,23 @@ def render_frame(image: Image.Image, width: int, height: int) -> Text:
 
 
 class TerminalAnimation(Static):
-    def __init__(self, directory: Path = ANIMATION_DIRECTORY, **kwargs):
+    """Unicode animation playback with a rotation interval measured in seconds."""
+
+    def __init__(
+        self,
+        directory: Path = ANIMATION_DIRECTORY,
+        rotation_interval: float = 60,
+        square: bool = True,
+        source_pixels: bool = False,
+        fixed_width: int | None = None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         self.directory = directory
+        self.rotation_interval = rotation_interval
+        self.square = square
+        self.source_pixels = source_pixels
+        self.fixed_width = fixed_width
         self.frames: tuple[AnimationFrame, ...] = ()
         self.frame_index = 0
         self.animation_name = ""
@@ -184,7 +243,9 @@ class TerminalAnimation(Static):
         self._show_frame()
         if self._rotation_timer is not None:
             self._rotation_timer.stop()
-        self._rotation_timer = self.set_timer(60, self._rotate_animation)
+        self._rotation_timer = self.set_timer(
+            self.rotation_interval, self._rotate_animation
+        )
 
     def on_resize(self):
         self._displayed_key = None
@@ -215,7 +276,12 @@ class TerminalAnimation(Static):
         if key not in self._rendered_frames:
             started = perf_counter()
             self._rendered_frames[key] = render_frame(
-                self.frames[self.frame_index].image, width, height
+                self.frames[self.frame_index].image,
+                width,
+                height,
+                square=self.square,
+                source_pixels=self.source_pixels,
+                fixed_width=self.fixed_width,
             )
             self._render_duration = perf_counter() - started
         self._rendered_frames.move_to_end(key)

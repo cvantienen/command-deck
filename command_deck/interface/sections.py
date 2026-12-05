@@ -49,7 +49,7 @@ class HeaderBox(Horizontal):
         super().__init__(id="header")
 
     def compose(self):
-        yield TerminalAnimation(id="banner")
+        yield TerminalAnimation(id="banner", square=False, source_pixels=True)
 
 
 class DescriptionBox(Vertical):
@@ -78,7 +78,7 @@ class ButtonBox(Horizontal):
             Action("manage", "Manage"),
             Action("launch-docs", "Docs"),
             Action("recent-commands", "Recent"),
-            Action("settings", "Theme"),
+            Action("settings", "Settings"),
             Action("config", "Config"),
             Action("recent-history", "Top"),
             Action("save-history", "History"),
@@ -97,7 +97,7 @@ class ButtonBox(Horizontal):
 
     def on_mount(self):
         tooltips = {
-            "settings": "Appearance: theme and panel padding",
+            "settings": "Settings: workspace, animation, theme, and panel spacing",
             "config": "Open the config file or reload configuration",
             "recent-history": "Top commands from shell history",
             "save-history": "Export and open shell history",

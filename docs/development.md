@@ -18,12 +18,12 @@ python3 -m venv .venv
 Then launch from any working directory using absolute paths:
 
 ```sh
-/Users/bidoof/Documents/Development/HelperScripts/command_deck/.venv/bin/python /Users/bidoof/Documents/Development/HelperScripts/command_deck/command_hub.py
+/Users/bidoof/Documents/Development/HelperScripts/command_deck/.venv/bin/python /Users/bidoof/Documents/Development/HelperScripts/command_deck/command_deck.py
 ```
 
 Adjust these paths for your checkout. Activation is unnecessary: the launcher uses the existing interpreter. Runtime dependencies are Rich, Textual, tomli-w, MkDocs, and Pillow; pyte and PyInstaller are no longer required. There is no app packaging or installation step.
 
-A TTY launch creates a dedicated, uniquely named tmux session. Its top pane runs Textual (40% of the initial height); its bottom pane runs a regular `$SHELL -i` (60%), starting in the caller's working directory. An existing tmux client switches to the dedicated session; a launch outside tmux attaches. Non-TTY launches retain the printed browsing fallback.
+A TTY launch creates a dedicated, uniquely named tmux session. Separate Textual processes run a full-width animation pane at the top, with command browser and combined description/code preview panes side-by-side below it. The animation displays unscaled source pixels, bottom-centered with overflow cropped, not constrained to a square. Its pane title is hidden; other pane titles remain visible. A regular `$SHELL -i` spans the bottom (40% by default), starting in the caller's working directory. Launch requires at least 100 columns × 30 rows; smaller terminals receive a clear message without modifying the current workspace. An existing tmux client switches to the dedicated session; a launch outside tmux attaches. Non-TTY launches retain the printed browsing fallback.
 
 Settings come from source-adjacent `command_lists.toml`, regardless of the caller's directory. Previous installed applications, user configuration, and assets are left untouched. Copy desired settings into the source TOML manually; they are not automatically imported from an old installation.
 
@@ -31,47 +31,29 @@ Settings come from source-adjacent `command_lists.toml`, regardless of the calle
 
 Application code lives under the `command_deck/` Python package: `core/` contains core configuration and command logic, `interface/` contains the UI, `shell/` contains tmux and execution integration, and `docs/` contains documentation-serving code. The package's `command_deck/docs/` directory is distinct from the root `docs/` guide sources.
 
-`interface/sections.py` groups the banner, command list, description/code preview, and action bar components. `interface/widgets.py` contains shared dialog helpers and the terminal-background filter. `tui.py` composes the sections; the browser, action, and execution mixins handle their behavior. The animation renderer and responsibility-specific dialog implementations remain separate. These sections are widgets in one Textual process, not separate tmux panes.
+`interface/sections.py` groups the banner, command list, description/code preview, and action bar components. `interface/widgets.py` contains shared dialog helpers and the terminal-background filter. `tui.py` composes the sections; the browser, action, and execution mixins handle their behavior. The animation renderer and responsibility-specific dialog implementations remain separate. `interface/panes.py` runs the animation and preview processes. The browser publishes selection, theme, and layout through atomic mode-0600 JSON snapshots in a private temporary workspace directory (`shell/workspace.py`); no network or external service is involved. The browser owns docs, execution, settings, and shutdown. Workspace state is removed before tmux terminates the session.
 
-`command_deck/__main__.py` provides the package entry point. From the project root, you can also launch with `.venv/bin/python -m command_deck`. Root `command_hub.py` remains the compatibility launcher and supports the absolute-path command above from any directory. Former top-level implementation modules have moved or been removed; use package paths for development. No macOS app build scripts or packaging files are part of this workflow.
+`command_deck/__main__.py` provides the package entry point. From the project root, you can also launch with `.venv/bin/python -m command_deck`. Root `command_deck.py` is the source launcher and supports the absolute-path command above from any directory. The package directory and launcher intentionally share a name; Python resolves the package for imports and module launches. Former top-level implementation modules have moved or been removed; use package paths for development. No macOS app build scripts or packaging files are part of this workflow.
 
 ## Development checks
 
-Install the existing development requirements with `.venv/bin/python -m pip install -r requirements-build.txt`. Run the full regression suite with `.venv/bin/python -m unittest discover -s tests`, and check formatting with `.venv/bin/python -m black --check command_deck tests command_hub.py`.
+Install the existing development requirements with `.venv/bin/python -m pip install -r requirements-build.txt`. Run the full regression suite with `.venv/bin/python -m unittest discover -s tests`, and check formatting with `.venv/bin/python -m black --check command_deck tests command_deck.py`.
 
 Execution behavior lives in `command_deck/interface/tui_execution.py`; tests that replace command launch or shell paste functions must patch that module's `launch_in_terminal` or `paste_into_shell` imports, not the app module. `command_deck/interface/dialogs.py` is a compatibility export surface for the dialog components; its re-exports are intentional.
 
 The banner uses colored Unicode half-blocks, not terminal-native images. Headless tests exercise the same rendering and playback path as the terminal UI. See [Animated banner](configuration.md#animated-banner) for sizing and terminal color requirements.
 
-## Separate animation window
-
-Open two actual iTerm2 windows with different profiles/font sizes. From the project directory, run the command workspace in the first:
-
-```sh
-.venv/bin/python -m command_deck --no-banner
-```
-
-Run animation-only playback in the second:
-
-```sh
-.venv/bin/python -m command_deck --banner-only
-```
-
-The banner-only mode uses the terminal grid up to 160 columns × 60 rows, centered in larger windows, without the main banner's 8–20-row limit, and does not create, attach to, or shut down a tmux workspace. A smaller terminal font and more rows/columns give the Unicode renderer more detail. Original animation assets are unchanged; proportional cover sizing may crop edges. Press **Q** or **Ctrl+Q** to close only the animation app. The two apps rotate assets and shut down independently; no synchronization or automatic window creation is involved. Default launches still display the banner in the command UI.
-
-If AeroSpace is installed, move each focused window to the same workspace with `aerospace move-node-to-workspace 5`, switch with `aerospace workspace 5`, then use `aerospace layout tiles horizontal` and `aerospace balance-sizes`. These commands affect the focused windows/workspace; choose the intended windows before running them. AeroSpace controls placement, iTerm2 profiles control font sizes, and tmux remains responsible for the command workspace's execution shell.
-
 ## Pane controls and shutdown
 
-With tmux's default prefix, press **Ctrl+B**, then **Up** or **Down** to switch panes. Press the prefix, then **:** and enter `resize-pane -U 5` or `resize-pane -D 5` to move the active pane's boundary. Command Deck does not overwrite your tmux configuration, so customized prefixes and bindings may differ.
+With tmux's default prefix, press **Ctrl+B**, then **Up** or **Down** to switch panes. Press the prefix, then **:** and enter `resize-pane -U 5` or `resize-pane -D 5` to move the active pane's boundary. Command Deck enables pane titles and mouse selection/resizing only in its dedicated session; global tmux configuration is unchanged. Customized prefixes and bindings may differ. Dialogs automatically zoom the command pane while open and restore the split on close. Ctrl+Q in animation or preview focuses the command pane instead of shutting it down.
 
-**Ctrl+Q in the top pane** quits Command Deck and kills only its dedicated owned session, including the bottom shell and its jobs. Other tmux sessions are not killed. **Ctrl+B, then D** detaches and leaves the dedicated session running; reattach using tmux's session selection. Detaching is not shutdown and does not stop the documentation server or background commands.
+**Ctrl+Q in the command browser pane** quits Command Deck and kills only its dedicated owned session, including the bottom shell and its jobs. Other tmux sessions are not killed. **Ctrl+B, then D** detaches and leaves the dedicated session running; reattach using tmux's session selection. Detaching is not shutdown and does not stop the documentation server or background commands.
 
 ## Troubleshooting
 
 ### tmux or Python dependencies are missing
 
-Install tmux as above and install `requirements.txt` using the same `.venv/bin/python` used to launch. Run from an interactive terminal to obtain the two-pane workspace. Use absolute interpreter and script paths when launching outside the project directory.
+Install tmux as above and install `requirements.txt` using the same `.venv/bin/python` used to launch. Run from an interactive terminal to obtain the four-pane workspace. Use absolute interpreter and script paths when launching outside the project directory.
 
 ### A saved command cannot be sent
 
@@ -93,7 +75,7 @@ Install the declared requirements in the project environment. Documentation is r
 
 ### Clipboard or layout problems
 
-Use the UI's copy controls rather than relying on mouse selection. Expand the terminal or resize the tmux panes if controls are cramped. For Appearance and editor dialogs, select the top pane and use tmux's default **Ctrl+B, then Z** to zoom it; repeat to unzoom. The top pane starts at about 40% of the window height, so short windows leave little dialog space. The top UI compacts its banner below 20 rows, but dialogs still need more room. Your tmux configuration may override these default bindings. Textual uses the host terminal's character grid and font, so widgets cannot have independent font sizes. Bottom-shell history, completion, input, and interactive programs are handled by the real shell and tmux, not Textual.
+Use the UI's copy controls rather than relying on mouse selection. Expand the terminal or resize the tmux panes if controls are cramped. Settings and editor dialogs automatically zoom the command pane while open. If you manually zoomed it first, Command Deck leaves that zoom unchanged. The three upper panes share about 60% of the initial height; workspace settings control this proportion. Your tmux configuration may override these default bindings. Textual uses the host terminal's character grid and font, so widgets cannot have independent font sizes. Bottom-shell history, completion, input, and interactive programs are handled by the real shell and tmux, not Textual.
 
 ## Security and process boundaries
 

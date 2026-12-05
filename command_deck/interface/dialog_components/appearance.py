@@ -17,6 +17,28 @@ from command_deck.core.theme import DEFAULT_COLORS, palette
 
 class ThemeSettings(ModalScreen):
     BINDINGS: ClassVar[list[tuple[str, str, str]]] = [("escape", "close", "Close")]
+    DEFAULT_CSS = """
+    ThemeSettings #settings-workspace { height: auto; }
+    ThemeSettings .settings-workspace-field { height: auto; margin-bottom: 1; }
+    ThemeSettings .settings-workspace-field Label { height: auto; }
+    ThemeSettings .settings-workspace-value { width: 100%; }
+    ThemeSettings #settings-workspace-help { height: auto; margin-bottom: 1; }
+    """
+    WORKSPACE_FIELDS: ClassVar[dict[str, tuple[str, int, int, str]]] = {
+        "animation_rotation_seconds": (
+            "Animation rotation interval",
+            5,
+            600,
+            "seconds",
+        ),
+        "workspace_shell_percent": ("Shell height", 20, 70, "% of workspace"),
+        "workspace_browser_percent": (
+            "Command browser width",
+            20,
+            70,
+            "% of command / preview row",
+        ),
+    }
     GROUPS: ClassVar[dict[str, tuple[str, ...]]] = {
         "Core": (
             "background",
@@ -188,7 +210,10 @@ class ThemeSettings(ModalScreen):
                     yield Label("Customize section", classes="settings-field-label")
                     yield Select(
                         [(name, name) for name in self.GROUPS]
-                        + [("Panel padding", "Panel padding")],
+                        + [
+                            ("Workspace", "Workspace"),
+                            ("Panel padding", "Panel padding"),
+                        ],
                         value="Core",
                         allow_blank=False,
                         id="settings-section",
@@ -196,6 +221,34 @@ class ThemeSettings(ModalScreen):
             yield Static(self.SECTION_HELP["Core"], id="settings-section-help")
             with Horizontal(id="settings-body"):
                 with VerticalScroll(id="settings-content"):
+                    with Vertical(id="settings-workspace", classes="settings-group"):
+                        yield Label("Workspace", classes="settings-group-title")
+                        yield Static(
+                            "Pane sizes preview live; Save keeps them and Cancel restores them. "
+                            "Animation size and rotation update live across workspace panes.",
+                            id="settings-workspace-help",
+                        )
+                        for key, (
+                            label,
+                            minimum,
+                            maximum,
+                            unit,
+                        ) in self.WORKSPACE_FIELDS.items():
+                            with Vertical(classes="settings-workspace-field"):
+                                yield Label(label, classes="settings-field-label")
+                                yield Select(
+                                    [
+                                        (f"{value} {unit}", value)
+                                        for value in range(minimum, maximum + 1)
+                                    ],
+                                    value=self.draft_layout[key],
+                                    allow_blank=False,
+                                    id=f"layout-{key.replace('_', '-')}",
+                                    classes="settings-workspace-value",
+                                )
+                        yield Button(
+                            "Reset workspace", id="workspace-reset", compact=True
+                        )
                     with Vertical(id="settings-padding", classes="settings-group"):
                         yield Label("Panel padding", classes="settings-group-title")
                         for prefix, label in (
@@ -220,7 +273,7 @@ class ThemeSettings(ModalScreen):
                                         classes="settings-padding-value",
                                     )
                         with Horizontal(classes="settings-padding-row"):
-                            yield Label("Banner · preferred rows")
+                            yield Label("Animation pane · preferred rows")
                             yield Select(
                                 [(str(value), value) for value in range(8, 21)],
                                 value=self.draft_layout["banner_height"],
@@ -302,21 +355,33 @@ class ThemeSettings(ModalScreen):
         self.apply_preview()
 
     def on_resize(self):
-        self.update_layout()
+        if self.is_mounted:
+            self.update_layout()
 
     def update_layout(self):
         self.query_one("#settings-body").set_class(self.size.width < 100, "compact")
+        self.query_one("#settings-dialog").set_class(
+            self.size.width < 100 or self.size.height < 30, "compact-settings"
+        )
 
     def show_section(self, group):
         for index, name in enumerate(self.GROUPS):
             self.query_one(f"#settings-group-{index}").display = name == group
         self.query_one("#settings-padding").display = group == "Panel padding"
-        self.query_one("#settings-editor").display = group != "Panel padding"
+        self.query_one("#settings-workspace").display = group == "Workspace"
+        self.query_one("#settings-editor").display = group not in (
+            "Panel padding",
+            "Workspace",
+        )
         self.query_one("#settings-content").scroll_home(animate=False)
         self.query_one("#settings-section-help", Static).update(
             "Panel spacing · banner 8–20 rows, adapting to short windows"
             if group == "Panel padding"
-            else self.SECTION_HELP[group]
+            else (
+                "Workspace proportions and animation preferences"
+                if group == "Workspace"
+                else self.SECTION_HELP[group]
+            )
         )
 
     def sync_editor(self):
@@ -357,7 +422,7 @@ class ThemeSettings(ModalScreen):
     def section_changed(self, event):
         if isinstance(event.value, str):
             self.show_section(event.value)
-            if event.value == "Panel padding":
+            if event.value in ("Panel padding", "Workspace"):
                 return
             self.selected_color = (
                 "primary" if event.value == "Core" else self.GROUPS[event.value][0]
@@ -365,6 +430,7 @@ class ThemeSettings(ModalScreen):
             self.sync_editor()
 
     @on(Select.Changed, ".settings-padding-value")
+    @on(Select.Changed, ".settings-workspace-value")
     def padding_changed(self, event):
         if type(event.value) is int:
             key = event.select.id.removeprefix("layout-").replace("-", "_")
@@ -492,6 +558,16 @@ class ThemeSettings(ModalScreen):
             self.query_one(
                 f"#theme-{self.selected_color.replace('_', '-')}", Input
             ).value = DEFAULT_COLORS[self.selected_color]
+        elif button_id == "workspace-reset":
+            with self.prevent(Select.Changed):
+                for key in self.WORKSPACE_FIELDS:
+                    value = config.DEFAULT_LAYOUT[key]
+                    self.draft_layout[key] = value
+                    self.query_one(f"#layout-{key.replace('_', '-')}", Select).value = (
+                        value
+                    )
+            self.app.apply_layout_settings(self.draft_layout)
+            self.apply_preview()
         elif button_id == "layout-reset":
             padding_defaults = {
                 key: value

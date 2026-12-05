@@ -28,6 +28,8 @@ from command_deck.interface.tui_browser import TuiBrowserMixin
 from command_deck.interface.tui_execution import TuiExecutionMixin
 from command_deck.interface.widgets import TerminalBackgroundFilter
 from command_deck.shell import history
+from command_deck.shell.terminal import owned_session, resize_workspace, tmux
+from command_deck.shell.workspace import ROLE_ENV, publish_state
 
 
 class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
@@ -51,7 +53,8 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
 
     def __init__(self):
         super().__init__()
-        self.show_banner = os.environ.get("COMMAND_DECK_NO_BANNER") != "1"
+        self.pane_mode = os.environ.get(ROLE_ENV) == "browser"
+        self._dialog_zoomed = False
         self.theme_colors = palette()
         self.layout_settings = dict(config.DEFAULT_LAYOUT)
         self.register_theme(textual_theme(self.theme_colors))
@@ -98,12 +101,56 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="root"):
-            if self.show_banner:
+            if not self.pane_mode:
                 yield HeaderBox()
             with Horizontal(id="workspace"):
                 yield CommandBox(id="browser")
                 yield DescriptionBox()
             yield ButtonBox()
+
+    def sync_workspace(self):
+        if not self.pane_mode:
+            return
+        try:
+            publish_state(
+                {
+                    "colors": self.theme_colors,
+                    "layout": self.layout_settings,
+                    "categories": self.categories,
+                    "selection": self.preview_selection,
+                }
+            )
+        except OSError as error:
+            self.notify(f"Preview synchronization failed: {error}", severity="warning")
+
+    def push_screen(self, screen, callback=None, **kwargs):
+        if self.pane_mode and not self._dialog_zoomed:
+            try:
+                owned_session()
+                pane = os.environ.get("TMUX_PANE", "")
+                zoomed = tmux(
+                    "display-message", "-p", "-t", pane, "#{window_zoomed_flag}"
+                )
+                if zoomed == "0":
+                    tmux("resize-pane", "-Z", "-t", pane)
+                    self._dialog_zoomed = True
+            except RuntimeError as error:
+                self.notify(str(error), severity="warning")
+        return super().push_screen(screen, callback, **kwargs)
+
+    def on_screen_resume(self):
+        if self.pane_mode and self._dialog_zoomed and len(self.screen_stack) == 1:
+            try:
+                owned_session()
+                pane = os.environ.get("TMUX_PANE", "")
+                if (
+                    tmux("display-message", "-p", "-t", pane, "#{window_zoomed_flag}")
+                    == "1"
+                ):
+                    tmux("resize-pane", "-Z", "-t", pane)
+            except RuntimeError:
+                pass
+            self._dialog_zoomed = False
 
     def on_resize(self, event):
         self.query_one("#workspace").set_class(event.size.width < 80, "narrow")
@@ -119,6 +166,11 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
             scroll.scroll_y = scroll_y
 
     def on_mount(self):
+        if self.pane_mode:
+            self.query_one("#preview-panel").display = False
+            self.query_one("#browser").styles.width = "1fr"
+            self.query_one("#browser").styles.margin = 0
+            self.set_interval(0.25, self.on_screen_resume)
         self.query_one(DataTable).add_column("Commands", width=1)
         self.action_refresh()
         self.set_interval(1, self.check_config_changes)
@@ -188,9 +240,10 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
             row = table.cursor_row
             if 0 <= row < len(self.table_rows) and self.table_rows[row] is not None:
                 self.preview(*self.table_rows[row][:2])
+        self.sync_workspace()
 
     def update_banner_height(self, terminal_height=None):
-        if not self.show_banner:
+        if self.pane_mode:
             return
         height = self.size.height if terminal_height is None else terminal_height
         preferred = self.layout_settings["banner_height"]
@@ -199,7 +252,24 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
             self.screen_stack[0].query_one(selector).styles.height = banner_height
 
     def apply_layout_settings(self, layout):
+        previous = self.layout_settings
         self.layout_settings = config.DEFAULT_LAYOUT | config.validate_layout(layout)
+        if (
+            self.is_mounted
+            and self.pane_mode
+            and any(
+                previous[key] != self.layout_settings[key]
+                for key in (
+                    "banner_height",
+                    "workspace_shell_percent",
+                    "workspace_browser_percent",
+                )
+            )
+        ):
+            try:
+                resize_workspace(self.layout_settings)
+            except RuntimeError as error:
+                self.notify(str(error), severity="warning")
         if self.is_mounted:
             self.update_banner_height()
             for prefix, selector in (
@@ -210,6 +280,7 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
                     self.layout_settings[f"{prefix}_padding_y"],
                     self.layout_settings[f"{prefix}_padding_x"],
                 )
+        self.sync_workspace()
 
     @on(DataTable.RowHighlighted)
     def highlighted(self, event):

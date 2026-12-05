@@ -13,12 +13,12 @@ LAYOUT_CSS = """
     Select:focus > SelectCurrent { border: none; background: $deck-selection-background; }
     #workspace { height: 1fr; min-height: 6; margin-bottom: 0; }
     #browser { margin-right: 1; }
-    #browser { width: 1fr; border: round $deck-browser-border; background: transparent; }
+    #browser { width: 1fr; border: none; background: transparent; }
     #preview-panel { width: 60%; min-width: 0; background: transparent; }
     #workspace.narrow #browser { width: 1fr; }
     #workspace.narrow #preview-panel { width: 1fr; }
     #workspace.narrow #preview-card { padding: 0; }
-    #preview-card { width: 1fr; height: 1fr; border: round $deck-preview-border; background: transparent; padding: 0 1; }
+    #preview-card { width: 1fr; height: 1fr; border: none; background: transparent; padding: 0 1; }
     #preview-heading { height: 1; margin: 0; }
     #preview-title { width: 1fr; height: 1; color: $deck-text; text-style: bold; text-wrap: nowrap; text-overflow: ellipsis; }
     #preview-scroll { width: 1fr; height: 1fr; background: transparent; scrollbar-size: 0 0; }
@@ -163,7 +163,29 @@ LAYOUT_CSS = """
     #variables-fields { height: 1fr; }
     #variables-fields Input { margin-bottom: 1; }
     #variables-error { height: auto; color: $deck-error; }
-    #browser:focus-within, #preview-card:focus-within,
+    #settings-dialog { padding: 1 2; }
+    #settings-dialog #settings-pickers { height: 4; margin-bottom: 1; }
+    #settings-dialog .settings-picker { height: 4; }
+    #settings-dialog Select { height: 3; }
+    #settings-dialog Select > SelectCurrent { height: 3; border: round $deck-muted; padding: 0 1; }
+    #settings-dialog Select:focus > SelectCurrent { border: round $deck-primary; background: $deck-button-focus-background; }
+    #settings-dialog .settings-padding-row { height: 4; align: left middle; }
+    #settings-dialog #settings-palette { height: 3; }
+    #settings-dialog #settings-color-picker { height: 7; }
+    #settings-dialog #settings-body.compact #settings-palette { height: 1; }
+    #settings-dialog #settings-body.compact #settings-palette > SelectCurrent { height: 1; border: none; }
+    #settings-dialog #settings-body.compact #settings-color-picker { height: 5; }
+    #settings-dialog #settings-body.compact #settings-editor { height: 8; }
+    #settings-dialog.compact-settings { padding: 0 1; }
+    #settings-dialog.compact-settings #settings-pickers { height: 2; margin-bottom: 0; }
+    #settings-dialog.compact-settings .settings-picker { height: 2; }
+    #settings-dialog.compact-settings Select { height: 1; }
+    #settings-dialog.compact-settings Select > SelectCurrent { height: 1; border: none; }
+    #settings-dialog.compact-settings .settings-padding-row { height: 2; }
+    #settings-dialog .settings-color-value:focus { background: $deck-selection-background; }
+    #dialog, #small-dialog, #variables-dialog { max-width: 94%; }
+    #dialog Input:focus, #small-dialog Input:focus,
+    #variables-dialog Input:focus { background: $deck-button-focus-background; }
     #dialog:focus-within, #small-dialog:focus-within,
     #settings-dialog:focus-within, #recent-dialog:focus-within,
     #dialog #commands:focus { border: round $deck-terminal-focus-border; }

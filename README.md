@@ -12,8 +12,9 @@ brew install tmux
 
 Set up the source environment:
 
+From the repository root:
+
 ```sh
-cd command_deck  # from the repository root
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
@@ -21,12 +22,12 @@ python3 -m venv .venv
 Launch from any directory using absolute interpreter and script paths (adjust for your checkout):
 
 ```sh
-/Users/bidoof/Documents/Development/HelperScripts/command_deck/.venv/bin/python /Users/bidoof/Documents/Development/HelperScripts/command_deck/command_hub.py
+/Users/bidoof/Documents/Development/HelperScripts/command_deck/.venv/bin/python /Users/bidoof/Documents/Development/HelperScripts/command_deck/command_deck.py
 ```
 
-No environment activation is needed; the compatibility launcher uses the existing interpreter. Application code is in the `command_deck/` package, with `command_deck/__main__.py` as its package entry point. From the project root, `.venv/bin/python -m command_deck` is also supported; use the absolute-path root `command_hub.py` launcher when starting from another directory. In a TTY, `command_hub.py` creates a dedicated, uniquely named tmux session with Textual in the top pane (40%) and a regular `$SHELL -i` in the bottom pane (60%). Both start in the caller's working directory. If already inside tmux, the client switches to the dedicated session; otherwise it attaches. There is no app packaging or installation step. Previous installed applications, user configuration, and assets are left untouched; migration into source-adjacent `command_lists.toml` is manual if desired.
+No environment activation is needed; the source launcher uses the existing interpreter. Application code is in the `command_deck/` package, with `command_deck/__main__.py` as its package entry point. From the project root, `.venv/bin/python -m command_deck` is also supported; use the absolute-path root `command_deck.py` launcher when starting from another directory. In a TTY, `command_deck.py` creates a dedicated, uniquely named tmux session with a full-width animation pane above side-by-side command browser and description/code preview panes, plus a regular `$SHELL -i` across the bottom (40% by default). A terminal of at least 100 columns × 30 rows is required. All processes start in the caller's working directory. If already inside tmux, the client switches to the dedicated session; otherwise it attaches. There is no app packaging or installation step. Previous installed applications, user configuration, and assets are left untouched; migration into source-adjacent `command_lists.toml` is manual if desired.
 
-With default tmux bindings, press **Ctrl+B**, then **Up/Down** to switch panes, or the prefix then **:** and enter `resize-pane -U 5` / `resize-pane -D 5` to move the active pane's boundary. Existing user tmux configuration is not overwritten, so prefixes and shortcuts may differ. **Ctrl+Q in the top pane** quits and kills only the dedicated owned session, including the bottom shell and its jobs. **Ctrl+B, then D** detaches and leaves it running; other tmux sessions remain untouched.
+With default tmux bindings, press **Ctrl+B**, then **Up/Down** to switch panes, or the prefix then **:** and enter `resize-pane -U 5` / `resize-pane -D 5` to move the active pane's boundary. Pane titles and mouse selection/resizing are enabled only in the dedicated session; global tmux configuration is unchanged. Prefixes and shortcuts may differ. Settings dialogs temporarily zoom the command pane and restore the split view on close. **Ctrl+Q in the command pane** quits and kills only the dedicated owned session, including the bottom shell and its jobs. **Ctrl+B, then D** detaches and leaves it running; other tmux sessions remain untouched.
 
 ## Local documentation
 
@@ -41,14 +42,14 @@ Read the [user guide](docs/index.md), [configuration/theme guide](docs/configura
 Application code lives in the [`command_deck/`](command_deck/) Python package rather than the former top-level modules:
 
 - [`command_deck/__main__.py`](command_deck/__main__.py) — package entry point for `python -m command_deck` from the project root.
-- [`command_hub.py`](command_hub.py) — compatibility launcher at the project root; the absolute-path launch command above remains supported.
+- [`command_deck.py`](command_deck.py) — source launcher at the project root; supports launching from any working directory.
 - [`command_deck/core/`](command_deck/core/) — core configuration, command selection, and history logic.
 - [`command_deck/interface/`](command_deck/interface/) — Textual app composition/lifecycle (`tui.py`), browser and preview behavior (`tui_browser.py`), command execution/editing (`tui_execution.py`), action dispatch/configuration (`tui_actions.py`), dialogs, widgets, styling, and printed fallback interface.
 - [`command_deck/shell/`](command_deck/shell/) — tmux session startup, shell-pane command delivery, background execution, and owned-process cleanup.
 - [`command_deck/docs/`](command_deck/docs/) — managed documentation build and loopback serving code. This is distinct from the root [`docs/`](docs/) guide sources and [`mkdocs.yml`](mkdocs.yml).
 - [`command_lists.toml`](command_lists.toml) — source-adjacent command list and optional `[__theme__]` overrides; settings are not taken from a previous installation's user configuration.
 - An optional adjacent legacy `command_lists.json` is migrated when no TOML exists and retained afterward; TOML is authoritative after migration.
-- [`requirements.txt`](requirements.txt) — runtime dependencies: Rich, Textual, tomli-w, and MkDocs. tmux supplies the shell pane; no macOS app build or packaging files are required.
+- [`requirements.txt`](requirements.txt) — runtime dependencies: Rich, Textual, tomli-w, MkDocs, and Pillow. tmux supplies the shell pane; no macOS app build or packaging files are required.
 
 Former top-level implementation-module paths are no longer the source layout. Use the package directories above when extending the application.
 

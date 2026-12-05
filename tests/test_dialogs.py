@@ -15,6 +15,83 @@ from tests.deck_test_case import DeckTestCase
 
 
 class DialogTests(DeckTestCase):
+    async def test_workspace_settings_preview_save_reset_cancel_and_resize(self):
+        app = CommandDeck()
+        changes = {
+            "animation_rotation_seconds": 120,
+            "workspace_shell_percent": 55,
+            "workspace_browser_percent": 65,
+        }
+        async with app.run_test(size=(100, 35)) as pilot:
+            await pilot.press("ctrl+a")
+            screen = app.screen
+            screen.query_one("#settings-section", Select).value = "Workspace"
+            await pilot.pause()
+            self.assertFalse(screen.query_one("#settings-editor").display)
+            self.assertIn(
+                "update live",
+                str(screen.query_one("#settings-workspace-help").render()),
+            )
+            for key, value in changes.items():
+                screen.query_one(f"#layout-{key.replace('_', '-')}", Select).value = (
+                    value
+                )
+            await pilot.pause()
+            self.assertEqual(app.layout_settings, config.DEFAULT_LAYOUT | changes)
+            self.assertEqual(config.load_layout(), config.DEFAULT_LAYOUT)
+            await pilot.resize_terminal(70, 24)
+            await pilot.pause()
+            control = screen.query_one("#layout-workspace-browser-percent", Select)
+            control.scroll_visible(animate=False)
+            await pilot.pause()
+            self.assertTrue(control.is_on_screen)
+            self.assertLessEqual(control.region.right, 70)
+            for selector in ("#theme-save", "#theme-cancel"):
+                self.assertTrue(screen.query_one(selector).is_on_screen)
+                self.assertLessEqual(screen.query_one(selector).region.bottom, 24)
+            await pilot.click("#theme-save")
+            await pilot.pause()
+            self.assertEqual(config.load_layout(), config.DEFAULT_LAYOUT | changes)
+            self.assertEqual(
+                config.load_lists()["Development"]["Sample"]["commands"], ["echo demo"]
+            )
+            await pilot.press("ctrl+a")
+            screen = app.screen
+            screen.query_one("#settings-section", Select).value = "Workspace"
+            await pilot.pause()
+            screen.query_one("#workspace-reset", Button).focus()
+            await pilot.press("enter")
+            await pilot.pause()
+            self.assertEqual(app.layout_settings, config.DEFAULT_LAYOUT)
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(app.layout_settings, config.DEFAULT_LAYOUT | changes)
+            self.assertEqual(config.load_layout(), config.DEFAULT_LAYOUT | changes)
+
+    async def test_appearance_invalid_direct_save_preserves_file_and_draft(self):
+        app = CommandDeck()
+        async with app.run_test(size=(100, 35)) as pilot:
+            await pilot.press("ctrl+a")
+            await pilot.pause()
+            screen = app.screen
+            screen.query_one("#theme-primary", Input).value = "#123456"
+            await pilot.pause()
+            screen.query_one("#theme-primary", Input).value = "#123"
+            await pilot.pause()
+            before = self.path.read_bytes()
+            with patch.object(config, "save_theme") as save:
+                screen.handle_button(
+                    Button.Pressed(screen.query_one("#theme-save", Button))
+                )
+                save.assert_not_called()
+            self.assertIs(app.screen, screen)
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertEqual(screen.query_one("#theme-primary", Input).value, "#123")
+            self.assertEqual(app.theme_colors["primary"], "#123456")
+            await pilot.press("escape")
+            await pilot.pause()
+            self.assertEqual(app.theme_colors, deck_theme.palette())
+
     async def test_panel_padding_live_preview_save_reset_and_cancel(self):
         app = CommandDeck()
         async with app.run_test(size=(100, 35)) as pilot:

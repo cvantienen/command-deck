@@ -16,6 +16,10 @@ LAYOUT_TABLE = "__layout__"
 PREVIEW_WIDGET_IDS = ("description", "command")
 DEFAULT_LAYOUT = {
     "banner_height": 16,
+    "animation_columns": 32,
+    "animation_rotation_seconds": 60,
+    "workspace_shell_percent": 40,
+    "workspace_browser_percent": 50,
     "browser_padding_x": 0,
     "browser_padding_y": 0,
     "preview_padding_x": 1,
@@ -41,9 +45,13 @@ def validate_layout(value: object) -> dict[str, object]:
             continue
         if key not in DEFAULT_LAYOUT:
             raise ValueError(f"Unknown layout setting: {key!r}")
-        minimum, maximum = (
-            (8, 20) if key == "banner_height" else (0, 3 if key.endswith("_x") else 1)
-        )
+        minimum, maximum = {
+            "banner_height": (8, 20),
+            "animation_columns": (16, 80),
+            "animation_rotation_seconds": (5, 600),
+            "workspace_shell_percent": (20, 70),
+            "workspace_browser_percent": (20, 70),
+        }.get(key, (0, 3 if key.endswith("_x") else 1))
         if type(padding) is not int or not minimum <= padding <= maximum:
             raise ValueError(f"{key} must be an integer from {minimum} to {maximum}")
     return dict(value)

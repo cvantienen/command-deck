@@ -80,7 +80,7 @@ class TextualTests(DeckTestCase):
                 "\n".join(notification.message for notification in app._notifications),
             )
 
-    async def test_box_focus_highlight_follows_table_preview_and_editor(self):
+    async def test_main_panels_stay_borderless_and_editor_keeps_focus_border(self):
         app = CommandDeck()
         async with app.run_test(size=(100, 35)) as pilot:
             table = app.query_one("#command-table")
@@ -88,15 +88,15 @@ class TextualTests(DeckTestCase):
             await pilot.pause()
             expected = app.theme_colors["terminal_focus_border"]
             self.assertEqual(
-                app.query_one("#browser").styles.border_top[1].hex.lower(), expected
+                app.query_one("#browser").styles.border_top[0], ""
             )
             preview = app.query_one("#preview")
             self.assertEqual(preview.styles.background.a, 0)
             preview.focus()
             await pilot.pause()
             self.assertEqual(
-                app.query_one("#preview-card").styles.border_top[1].hex.lower(),
-                expected,
+                app.query_one("#preview-card").styles.border_top[0],
+                "",
             )
             self.assertEqual(app.query_one("#preview-card").styles.background.a, 0)
             self.assertEqual(app.query_one("#preview").styles.background.a, 0)
@@ -268,16 +268,17 @@ class TextualTests(DeckTestCase):
                 ["command", "description"],
             )
 
-    async def test_no_banner_leaves_workspace_at_top_after_resize(self):
+    async def test_embedded_animation_remains_visible_after_resize(self):
         with patch.dict("os.environ", {"COMMAND_DECK_NO_BANNER": "1"}):
             app = CommandDeck()
             async with app.run_test(size=(80, 24)) as pilot:
                 await pilot.pause()
-                self.assertFalse(app.query("#banner, #header"))
-                self.assertEqual(app.query_one("#workspace").region.y, 0)
+                self.assertEqual(len(app.query("#banner")), 1)
+                self.assertGreater(app.query_one("#workspace").region.y, 0)
                 await pilot.resize_terminal(100, 35)
                 await pilot.pause()
-                self.assertEqual(app.query_one("#workspace").region.y, 0)
+                self.assertEqual(app.query_one("#banner").region.height, 16)
+                self.assertGreater(app.query_one("#workspace").region.y, 0)
                 self.assertEqual(app.query_one("#main-actions").region.y, 34)
 
     async def test_banner_height_setting_previews_saves_and_adapts(self):
@@ -312,7 +313,8 @@ class TextualTests(DeckTestCase):
                 self.assertEqual(banner.region.height, min(16, max(8, height - 9)))
                 self.assertEqual(
                     [len(line) for line in banner.render().plain.splitlines()],
-                    [width] * banner.region.height,
+                    [min(width, banner.region.height * 2)]
+                    * min(banner.region.height, (width + 1) // 2),
                 )
                 self.assertLessEqual(banner.region.width, width)
                 self.assertEqual(actions.region.y, height - 1)
@@ -612,7 +614,7 @@ class TextualTests(DeckTestCase):
                 self.assertEqual(banner.region.x, max(0, (width - 160) // 2))
                 self.assertEqual(
                     [len(line) for line in banner.render().plain.splitlines()],
-                    [min(width, 160)] * banner.region.height,
+                    [banner.content_size.width] * banner.content_size.height,
                 )
                 frame_index = banner.frame_index
                 await pilot.pause(0.15)

@@ -8,6 +8,57 @@ from command_deck.core import config
 
 
 class ConfigTests(unittest.TestCase):
+    def test_workspace_layout_ranges_require_integers(self):
+        for key, minimum, maximum in (
+            ("animation_columns", 16, 80),
+            ("animation_rotation_seconds", 5, 600),
+            ("workspace_shell_percent", 20, 70),
+            ("workspace_browser_percent", 20, 70),
+        ):
+            for value in (minimum, config.DEFAULT_LAYOUT[key], maximum):
+                with self.subTest(key=key, value=value):
+                    self.assertEqual(config.validate_layout({key: value}), {key: value})
+            for value in (minimum - 1, maximum + 1, True, str(minimum), float(minimum)):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(
+                    ValueError, key
+                ):
+                    config.validate_layout({key: value})
+
+    def test_workspace_layout_persists_without_changing_legacy_banner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            saved = Path(directory) / "commands.toml"
+            saved.write_text(
+                config.CONFIG_VERSION
+                + '\n[__layout__]\nbanner_height = 12\n[Tools.Sample]\ncommands = ["pwd"]\n'
+            )
+            with patch.object(config, "CONFIG_PATH", saved):
+                layout = config.load_layout()
+                self.assertEqual(layout, config.DEFAULT_LAYOUT | {"banner_height": 12})
+                layout.update(
+                    animation_columns=80,
+                    animation_rotation_seconds=5,
+                    workspace_shell_percent=70,
+                    workspace_browser_percent=20,
+                )
+                config.save_theme({}, layout=layout)
+                config.save_lists(config.load_lists())
+                config.save_theme({"primary": "#123456"})
+                self.assertEqual(config.load_layout(), layout)
+                before = saved.read_bytes()
+                for key in (
+                    "animation_columns",
+                    "animation_rotation_seconds",
+                    "workspace_shell_percent",
+                    "workspace_browser_percent",
+                ):
+                    with self.subTest(key=key), self.assertRaises(ValueError):
+                        config.save_theme({}, layout=layout | {key: 0})
+                    self.assertEqual(saved.read_bytes(), before)
+                config.save_theme({}, layout=config.DEFAULT_LAYOUT)
+                self.assertNotIn(
+                    config.LAYOUT_TABLE, config.tomllib.loads(saved.read_text())
+                )
+
     def test_banner_height_range_validation(self):
         for height in (8, 16, 20):
             self.assertEqual(

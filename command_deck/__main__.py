@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
 
+from command_deck.shell.workspace import ROLE_ENV, STATE_OPTION, state_directory
 from command_deck.shell.terminal import (
     PANE_ENV,
     SCRIPT_PATHS,
@@ -19,27 +21,7 @@ from command_deck.shell.terminal import (
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Command Deck terminal interface")
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument(
-        "--banner-only",
-        action="store_true",
-        help="Play animations in this terminal without creating a tmux workspace",
-    )
-    modes.add_argument(
-        "--no-banner",
-        action="store_true",
-        help="Hide the animation in the command workspace",
-    )
-    args = parser.parse_args(argv)
-    if args.banner_only:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
-            print("--banner-only requires an interactive terminal.", file=sys.stderr)
-            return 1
-        from command_deck.interface.banner_app import run_banner
-
-        return run_banner()
-    if args.no_banner:
-        os.environ["COMMAND_DECK_NO_BANNER"] = "1"
+    parser.parse_args(argv)
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         from command_deck.shell.menu import main as printed_menu
 
@@ -51,6 +33,12 @@ def main(argv=None) -> int:
             print(str(error), file=sys.stderr)
             return 1
     session, _ = owned_session()
+    role = os.environ.get(ROLE_ENV, "browser")
+    if role in ("animation", "preview"):
+        wait_for_terminal_client(session)
+        from command_deck.interface.panes import run_pane
+
+        return run_pane(role)
     try:
         wait_for_terminal_client(session)
         from command_deck.interface.tui import run_tui
@@ -59,6 +47,17 @@ def main(argv=None) -> int:
     finally:
         try:
             owned_session()
+            directory = state_directory()
+            registered = (
+                tmux("show-options", "-qv", "-t", session, STATE_OPTION)
+                if directory is not None
+                else None
+            )
+            if directory is not None and registered == str(directory):
+                shutil.rmtree(directory, ignore_errors=True)
+            for script in SCRIPT_PATHS:
+                script.unlink(missing_ok=True)
+            SCRIPT_PATHS.clear()
             tmux("kill-session", "-t", session)
         except RuntimeError:
             pass
