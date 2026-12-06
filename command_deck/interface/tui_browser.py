@@ -69,7 +69,7 @@ class TuiBrowserMixin:
             collapsed = name in self.collapsed_categories
             table.add_row(
                 Text(
-                    f"{'+' if collapsed else '-'} {name.upper()}",
+                    name.upper(),
                     style=self.theme_colors["primary"],
                     no_wrap=True,
                     overflow="ellipsis",
@@ -82,7 +82,7 @@ class TuiBrowserMixin:
                 self.table_rows.append(entry)
                 table.add_row(
                     Text(
-                        title.replace("\n", " "),
+                        "- " + title.replace("\n", " "),
                         style=self.theme_colors["text"],
                         no_wrap=True,
                         overflow="ellipsis",

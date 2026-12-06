@@ -1,9 +1,9 @@
 """Compact terminal-menu layout using reusable deck theme variables."""
 
 LAYOUT_CSS = """
-    Screen { background: transparent; color: $deck-text; }
+    Screen { background: transparent; color: $deck-text; overflow: hidden; }
     CommandDeck { background: transparent; color: $deck-text; }
-    #root { width: 1fr; height: 1fr; layout: vertical; }
+    #root { width: 1fr; height: 1fr; layout: vertical; overflow: hidden; }
     #header { height: 8; min-width: 0; align: center middle; background: transparent; overflow-x: hidden; scrollbar-size: 0 0; }
     #banner { width: 100%; max-width: 160; max-height: 60; min-width: 0; height: 8; margin: 0; border: none; background: transparent; }
     Select { height: 1; border: none; background: transparent; color: $deck-text; }
@@ -33,8 +33,8 @@ LAYOUT_CSS = """
     DataTable > .datatable > .datatable--header { background: transparent; }
     DataTable > .datatable--hover { background: $deck-hover-background; }
     .buttons { height: 1; margin-bottom: 1; }
-    #main-actions { width: 1fr; height: 1; dock: bottom; layout: horizontal; overflow-x: auto; scrollbar-size: 0 0; margin: 0; padding: 0; background: transparent; }
-    #main-actions Button { width: auto; min-width: 0; height: 1; margin: 0 1 0 0; content-align: center middle; background: transparent; text-style: none; }
+    #main-actions { width: 1fr; height: 1; dock: bottom; layout: grid; grid-size: 8; grid-columns: 1fr; grid-rows: 1; overflow: hidden; scrollbar-size: 0 0; margin: 0; padding: 0; background: transparent; }
+    #main-actions Button { width: 1fr; min-width: 0; height: 1; margin: 0; content-align: center middle; background: transparent; text-style: none; }
     #main-actions Button:hover, #main-actions Button:focus,
     .recent-row Button:hover, .recent-row Button:focus { background: $deck-button-focus-background; color: $deck-selection-text; text-style: bold; }
     #menu-options { height: auto; }

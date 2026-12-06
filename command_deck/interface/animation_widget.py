@@ -174,6 +174,7 @@ class TerminalAnimation(Static):
         self._rotation_timer = None
         self._displayed_key = None
         self._rendered_frames = OrderedDict()
+        self._prepared_frames = OrderedDict()
         self.animation_paths = []
         self.animation_path_index = -1
         self._loading_animation = False
@@ -230,7 +231,13 @@ class TerminalAnimation(Static):
         next_index = (self.animation_path_index + 1) % len(self.animation_paths)
         self.load_next_animation(next_index)
 
+    def _clear_prepared_frames(self):
+        for image in self._prepared_frames.values():
+            image.close()
+        self._prepared_frames.clear()
+
     def _use_animation(self, frames, name, path_index):
+        self._clear_prepared_frames()
         for frame in self.frames:
             frame.image.close()
         self.frames = frames
@@ -275,13 +282,26 @@ class TerminalAnimation(Static):
             return
         if key not in self._rendered_frames:
             started = perf_counter()
+            image = self.frames[self.frame_index].image
+            if self.fixed_width is not None:
+                prepared_key = (self.frame_index, self.fixed_width)
+                if prepared_key not in self._prepared_frames:
+                    target_width = max(1, min(self.fixed_width, image.width))
+                    target_height = max(1, round(image.height * target_width / image.width))
+                    self._prepared_frames[prepared_key] = image.resize(
+                        (target_width, target_height), resample=Image.Resampling.LANCZOS
+                    )
+                self._prepared_frames.move_to_end(prepared_key)
+                while len(self._prepared_frames) > 4:
+                    _, oldest = self._prepared_frames.popitem(last=False)
+                    oldest.close()
+                image = self._prepared_frames[prepared_key]
             self._rendered_frames[key] = render_frame(
-                self.frames[self.frame_index].image,
+                image,
                 width,
                 height,
                 square=self.square,
-                source_pixels=self.source_pixels,
-                fixed_width=self.fixed_width,
+                source_pixels=self.source_pixels or self.fixed_width is not None,
             )
             self._render_duration = perf_counter() - started
         self._rendered_frames.move_to_end(key)
@@ -302,5 +322,6 @@ class TerminalAnimation(Static):
         if self._rotation_timer is not None:
             self._rotation_timer.stop()
         self._rendered_frames.clear()
+        self._clear_prepared_frames()
         for frame in self.frames:
             frame.image.close()

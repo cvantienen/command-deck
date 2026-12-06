@@ -49,7 +49,7 @@ class HeaderBox(Horizontal):
         super().__init__(id="header")
 
     def compose(self):
-        yield TerminalAnimation(id="banner", square=False, source_pixels=True)
+        yield TerminalAnimation(id="banner", square=False, fixed_width=160)
 
 
 class DescriptionBox(Vertical):
@@ -70,7 +70,7 @@ class DescriptionBox(Vertical):
 
 
 class ButtonBox(Horizontal):
-    """Horizontal bar containing the main application actions."""
+    """Wrapping rows containing the main application actions."""
 
     def __init__(self):
         super().__init__(id="main-actions", classes="buttons")
@@ -106,6 +106,11 @@ class ButtonBox(Horizontal):
         for button in self.query(Button):
             button.styles.line_pad = 0
             button.tooltip = tooltips.get(button.id, button.label.plain)
+
+    def on_resize(self, event):
+        columns = max(1, min(len(self.actions), event.size.width // 10))
+        self.styles.grid_size_columns = columns
+        self.styles.height = (len(self.actions) + columns - 1) // columns
 
     @on(events.DescendantFocus)
     def scroll_focused_action(self, event):

@@ -10,8 +10,10 @@ import webbrowser
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.notifications import Notification, Notify
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, DataTable, Static
+from textual.widgets._toast import ToastRack
 
 from command_deck.core import config
 from command_deck.core.theme import palette, textual_theme
@@ -29,7 +31,7 @@ from command_deck.interface.tui_execution import TuiExecutionMixin
 from command_deck.interface.widgets import TerminalBackgroundFilter
 from command_deck.shell import history
 from command_deck.shell.terminal import owned_session, resize_workspace, tmux
-from command_deck.shell.workspace import ROLE_ENV, publish_state
+from command_deck.shell.workspace import ROLE_ENV, publish_state, read_notification_actions
 
 
 class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
@@ -118,10 +120,62 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
                     "layout": self.layout_settings,
                     "categories": self.categories,
                     "selection": self.preview_selection,
+                    "notifications": [
+                        {
+                            "message": notification.message,
+                            "title": notification.title,
+                            "severity": notification.severity,
+                            "timeout": notification.timeout if notification.timeout != float("inf") else None,
+                            "markup": notification.markup,
+                            "raised_at": notification.raised_at,
+                            "identity": notification.identity,
+                        }
+                        for notification in self._notifications
+                    ],
                 }
             )
         except OSError as error:
             self.notify(f"Preview synchronization failed: {error}", severity="warning")
+
+    def _refresh_notifications(self):
+        if self.pane_mode:
+            self.sync_workspace()
+            if self.is_mounted:
+                for rack in self.screen.query(ToastRack):
+                    rack.display = False
+            return
+        super()._refresh_notifications()
+        if self.is_mounted:
+            header = self.screen_stack[0].query_one("#header")
+            for rack in self.screen.query(ToastRack):
+                rack.styles.offset = (header.region.x, header.region.y)
+                rack.styles.width = header.region.width
+                rack.styles.height = header.region.height
+
+    def poll_notification_actions(self):
+        for action in read_notification_actions():
+            if action.get("action") == "notify":
+                values = action.get("notification")
+                if isinstance(values, dict):
+                    if values.get("timeout") is None:
+                        values["timeout"] = float("inf")
+                    self._on_notify(Notify(Notification(**values)))
+                continue
+            identity = action.get("identity")
+            notification = next(
+                (item for item in self._notifications if item.identity == identity), None
+            )
+            if notification is None:
+                continue
+            if action.get("action") == "dismiss":
+                self._unnotify(notification)
+            elif action.get("action") == "view":
+                run_id = next(
+                    (key for key, value in self.command_notifications.items() if value.identity == identity), None
+                )
+                if run_id is not None:
+                    self.action_view_command_output(run_id)
+        self.sync_workspace()
 
     def push_screen(self, screen, callback=None, **kwargs):
         if self.pane_mode and not self._dialog_zoomed:
@@ -157,7 +211,8 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
         self.query_one("#workspace").styles.min_height = (
             1 if event.size.height < 12 else 2 if event.size.height < 20 else 6
         )
-        self.update_banner_height(event.size.height)
+        self.update_banner_height(event.size.height, event.size.width)
+        self.call_after_refresh(self._refresh_notifications)
         preview_selection = getattr(self, "preview_selection", None)
         if preview_selection:
             scroll = self.query_one("#preview-scroll")
@@ -171,6 +226,7 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
             self.query_one("#browser").styles.width = "1fr"
             self.query_one("#browser").styles.margin = 0
             self.set_interval(0.25, self.on_screen_resume)
+            self.set_interval(0.2, self.poll_notification_actions)
         self.query_one(DataTable).add_column("Commands", width=1)
         self.action_refresh()
         self.set_interval(1, self.check_config_changes)
@@ -242,12 +298,15 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
                 self.preview(*self.table_rows[row][:2])
         self.sync_workspace()
 
-    def update_banner_height(self, terminal_height=None):
+    def update_banner_height(self, terminal_height=None, terminal_width=None):
         if self.pane_mode:
             return
         height = self.size.height if terminal_height is None else terminal_height
         preferred = self.layout_settings["banner_height"]
-        banner_height = min(preferred, max(8, height - 9))
+        width = self.size.width if terminal_width is None else terminal_width
+        columns = max(1, min(8, width // 10))
+        action_rows = (8 + columns - 1) // columns
+        banner_height = min(preferred, max(1, height - action_rows - 1), max(8, height - 9))
         for selector in ("#header", "#banner"):
             self.screen_stack[0].query_one(selector).styles.height = banner_height
 

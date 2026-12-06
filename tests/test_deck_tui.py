@@ -16,6 +16,51 @@ from tests.deck_test_case import DeckTestCase
 
 
 class TextualTests(DeckTestCase):
+    async def test_action_rows_wrap_without_hiding_buttons(self):
+        app = CommandDeck()
+        async with app.run_test(size=(100, 24)) as pilot:
+            for width, height in ((100, 24), (40, 18), (20, 16), (80, 24)):
+                await pilot.resize_terminal(width, height)
+                await pilot.pause()
+                actions = app.query_one("#main-actions")
+                buttons = list(actions.query(Button))
+                self.assertEqual(len(buttons), 8)
+                self.assertEqual(actions.region.height, (8 + max(1, min(8, width // 10)) - 1) // max(1, min(8, width // 10)))
+                for button in buttons:
+                    self.assertTrue(actions.region.contains_region(button.region))
+                    self.assertGreaterEqual(button.region.width, len(button.label.plain))
+                await pilot.click("#config")
+                self.assertTrue(app.screen.query("#small-dialog"))
+                await pilot.press("escape")
+
+    async def test_category_headings_are_unmarked_and_commands_use_dash(self):
+        app = CommandDeck()
+        async with app.run_test() as pilot:
+            table = app.query_one("#command-table")
+            for row, category in app.category_rows.items():
+                self.assertEqual(table.get_row_at(row)[0].plain, category.upper())
+            for row, entry in enumerate(app.table_rows):
+                if entry:
+                    self.assertEqual(table.get_row_at(row)[0].plain, "- " + entry[1])
+            category_row = next(iter(app.category_rows))
+            app.toggle_category(category_row)
+            await pilot.pause()
+            self.assertEqual(table.get_row_at(category_row)[0].plain, app.category_rows[category_row].upper())
+
+    async def test_notifications_stay_within_animation_header(self):
+        app = CommandDeck()
+        async with app.run_test(size=(80, 24), notifications=True) as pilot:
+            for size in ((80, 24), (40, 16)):
+                app._notifications.clear()
+                app._refresh_notifications()
+                await pilot.pause()
+                await pilot.resize_terminal(*size)
+                app.notify("Animation notification", timeout=10)
+                await pilot.pause()
+                header = app.query_one("#header")
+                for toast in app.screen.query("Toast"):
+                    self.assertTrue(header.region.contains_region(toast.region), (header.region, toast.region))
+
     async def test_transparent_surfaces_render_with_terminal_default_background(self):
         app = CommandDeck()
         async with app.run_test(size=(100, 35)) as pilot:
@@ -351,7 +396,10 @@ class TextualTests(DeckTestCase):
                 self.assertEqual([widget.region for widget in widgets], before)
                 await pilot.pause(0.2)
                 self.assertEqual([widget.region for widget in widgets], before)
-                self.assertEqual(app.query_one("#workspace").region.bottom, height - 1)
+                self.assertEqual(
+                    app.query_one("#workspace").region.bottom,
+                    app.query_one("#main-actions").region.y,
+                )
                 self.assertTrue(
                     all(
                         toast.region.y >= 0 and toast.region.bottom <= height

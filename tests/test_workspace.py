@@ -19,12 +19,48 @@ from textual.widgets import Static
 from command_deck.core import config
 from command_deck.interface.panes import WorkspacePane
 from command_deck.interface.tui import CommandDeck
-from command_deck.shell.workspace import ROLE_ENV, STATE_ENV, publish_state, read_state
+from command_deck.shell.workspace import ROLE_ENV, STATE_ENV, publish_state, read_state, send_notification_action
 from command_deck.shell import terminal
 from tests.deck_test_case import DeckTestCase
 
 
 class WorkspaceTests(DeckTestCase):
+    async def test_notifications_forward_to_animation_and_actions_return_to_browser(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            os.environ, {STATE_ENV: directory, ROLE_ENV: "browser"}
+        ):
+            browser = CommandDeck()
+            with patch.object(browser, "start_docs"), patch.object(browser, "on_screen_resume"):
+                async with browser.run_test(notifications=True) as pilot:
+                    browser.notify("Forwarded warning", title="Notice", severity="warning", timeout=30)
+                    await pilot.pause()
+                    entries = read_state()["notifications"]
+                    self.assertTrue(any(entry["message"] == "Forwarded warning" for entry in entries))
+                    self.assertFalse(list(browser.screen.query("Toast")))
+                    entry = next(entry for entry in entries if entry["message"] == "Forwarded warning")
+                    animation = WorkspacePane("animation")
+                    with patch("command_deck.interface.animation_widget.TerminalAnimation.load_library"):
+                        async with animation.run_test(size=(80, 16), notifications=True) as animation_pilot:
+                            await animation_pilot.pause()
+                            self.assertTrue(animation.screen.query("Toast"))
+                            notification = next(item for item in animation._notifications if item.identity == entry["identity"])
+                            animation._unnotify(notification)
+                            browser.poll_notification_actions()
+                            self.assertFalse(any(item.identity == entry["identity"] for item in browser._notifications))
+                    from textual.notifications import Notification, Notify
+                    preview = WorkspacePane("preview")
+                    preview._on_notify(Notify(Notification("Preview error", severity="error")))
+                    browser.poll_notification_actions()
+                    self.assertTrue(any(item.message == "Preview error" for item in browser._notifications))
+                    self.assertFalse(list(preview._notifications))
+                    notification = Notification("[@click=app.view_command_output(7)]View output[/]", timeout=float("inf"), markup=True)
+                    browser.command_notifications[7] = notification
+                    browser._on_notify(Notify(notification))
+                    send_notification_action("view", notification.identity)
+                    with patch.object(browser, "action_view_command_output") as view:
+                        browser.poll_notification_actions()
+                        view.assert_called_once_with(7)
+
     @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
     def test_real_four_pane_startup_preview_and_owned_shutdown(self):
         socket = "deck-panes-" + uuid.uuid4().hex

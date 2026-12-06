@@ -81,27 +81,41 @@ class AnimationTests(unittest.IsolatedAsyncioTestCase):
                         image.putpixel((x, y), (x, y, 123, 255))
                 original = image.tobytes()
                 widget._use_animation((AnimationFrame(image, 10),), "scene.apng", 0)
+                prepared = widget._prepared_frames[(0, 160)]
+                self.assertEqual(prepared.size, (160, 36))
                 for width, height in ((120, 16), (60, 20), (160, 24)):
-                    await pilot.resize_terminal(width, height)
-                    await pilot.pause()
+                    with patch.object(
+                        Image.Image, "resize", side_effect=AssertionError("must not rescale on resize")
+                    ):
+                        await pilot.resize_terminal(width, height)
+                        await pilot.pause()
+                    self.assertIs(widget._prepared_frames[(0, 160)], prepared)
                     rendered = widget._rendered_frames[widget._displayed_key]
                     self.assertEqual(len(rendered.plain.splitlines()), height)
                     self.assertTrue(
                         all(len(line) == width for line in rendered.plain.splitlines())
                     )
                     colored = [span for span in rendered.spans if span.style.color]
-                    left = max(0, (180 - width) // 2)
-                    top = max(0, (40 - height * 2) // 2)
+                    left = max(0, (160 - width) // 2)
+                    top = max(0, (36 - height * 2) // 2)
                     self.assertEqual(
-                        tuple(colored[0].style.color.triplet), (left, top, 123)
+                        tuple(colored[0].style.color.triplet), prepared.getpixel((left, top))[:3]
                     )
                     self.assertEqual(
                         tuple(colored[-1].style.bgcolor.triplet),
-                        (left + min(180, width) - 1, top + min(40, height * 2) - 1, 123),
+                        prepared.getpixel((left + min(160, width) - 1, top + min(36, height * 2) - 1))[:3],
                     )
                     self.assertEqual(image.tobytes(), original)
+                widget._use_animation(
+                    (AnimationFrame(Image.new("RGBA", (2, 2), "red"), 10),),
+                    "replacement.apng", 1,
+                )
+                with self.assertRaises(ValueError):
+                    prepared.getpixel((0, 0))
+                await widget.remove()
+                self.assertFalse(widget._prepared_frames)
 
-    async def test_embedded_banner_preserves_source_pixels_on_resize(self):
+    async def test_embedded_banner_keeps_prepared_scale_on_resize(self):
         from command_deck.interface.sections import HeaderBox
 
         app = App()
@@ -116,25 +130,22 @@ class AnimationTests(unittest.IsolatedAsyncioTestCase):
                     for x in range(image.width):
                         image.putpixel((x, y), (x, y, 123, 255))
                 original = image.tobytes()
+                widget._use_animation((AnimationFrame(image, 10),), "scene.apng", 0)
+                prepared = widget._prepared_frames[(0, 160)]
+                self.assertEqual(prepared.size, (160, 43))
                 with patch.object(
-                    Image.Image, "resize", side_effect=AssertionError("must not resize")
+                    Image.Image, "resize", side_effect=AssertionError("must not rescale on resize")
                 ):
-                    widget._use_animation((AnimationFrame(image, 10),), "scene.apng", 0)
                     for size in ((160, 24), (80, 16), (200, 30)):
                         await pilot.resize_terminal(*size)
                         await pilot.pause()
                         width, height = widget.content_size
                         rendered = widget._rendered_frames[widget._displayed_key]
                         colored = [span for span in rendered.spans if span.style.color]
-                        left = max(0, (180 - width) // 2)
-                        top = max(0, (48 - height * 2) // 2)
-                        self.assertEqual(
-                            tuple(colored[0].style.color.triplet), (left, top, 123)
-                        )
-                        self.assertEqual(
-                            tuple(colored[-1].style.bgcolor.triplet),
-                            (left + min(180, width) - 1, top + min(48, height * 2) - 1, 123),
-                        )
+                        self.assertIs(widget._prepared_frames[(0, 160)], prepared)
+                        expected = render_frame(prepared, width, height, source_pixels=True)
+                        self.assertEqual(rendered.plain, expected.plain)
+                        self.assertEqual(rendered.spans, expected.spans)
                         self.assertEqual(image.tobytes(), original)
 
     def test_fixed_width_downsamples_whole_scene_independently_of_viewport(self):

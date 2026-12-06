@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 STATE_ENV = "COMMAND_DECK_STATE_DIR"
 ROLE_ENV = "COMMAND_DECK_PANE_ROLE"
@@ -30,6 +31,37 @@ def publish_state(state):
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def send_notification_action(action, identity, notification=None):
+    directory = state_directory()
+    if directory is None:
+        return
+    with tempfile.NamedTemporaryFile("w", dir=directory, encoding="utf-8", delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            json.dump({"action": action, "identity": identity, "notification": notification}, output)
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
+    temporary.replace(directory / f"notification-action-{uuid4().hex}.json")
+
+
+def read_notification_actions():
+    directory = state_directory()
+    if directory is None:
+        return []
+    actions = []
+    for path in directory.glob("notification-action-*.json"):
+        try:
+            action = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(action, dict):
+                actions.append(action)
+        except (OSError, ValueError):
+            continue
+        finally:
+            path.unlink(missing_ok=True)
+    return actions
 
 
 def read_state():

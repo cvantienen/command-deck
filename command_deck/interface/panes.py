@@ -2,6 +2,7 @@
 
 from textual.app import App
 from textual.binding import Binding
+from textual.notifications import Notification
 
 from command_deck.core import config
 from command_deck.core.theme import palette, textual_theme
@@ -10,7 +11,7 @@ from command_deck.interface.sections import DescriptionBox
 from command_deck.interface.styles import LAYOUT_CSS
 from command_deck.interface.tui_browser import TuiBrowserMixin
 from command_deck.interface.widgets import TerminalBackgroundFilter
-from command_deck.shell.workspace import read_state
+from command_deck.shell.workspace import read_state, send_notification_action
 
 
 class WorkspacePane(TuiBrowserMixin, App):
@@ -48,6 +49,7 @@ class WorkspacePane(TuiBrowserMixin, App):
         self.categories = {}
         self.preview_selection = None
         self._state = None
+        self._forwarded_notifications = set()
         self.register_theme(textual_theme(self.theme_colors))
         self.theme = "command-deck"
 
@@ -68,7 +70,7 @@ class WorkspacePane(TuiBrowserMixin, App):
 
             with Container(id="animation-box"):
                 yield TerminalAnimation(
-                    id="animation-image", square=False, source_pixels=True
+                    id="animation-image", square=False, fixed_width=160
                 )
 
     def on_mount(self):
@@ -78,6 +80,47 @@ class WorkspacePane(TuiBrowserMixin, App):
     def on_resize(self):
         if self.role == "preview" and self.preview_selection:
             self.preview(*self.preview_selection, scroll_to_top=False)
+
+    def _on_notify(self, event):
+        if self.role == "preview":
+            notification = event.notification
+            send_notification_action("notify", notification.identity, {
+                "message": notification.message,
+                "title": notification.title,
+                "severity": notification.severity,
+                "timeout": notification.timeout if notification.timeout != float("inf") else None,
+                "markup": notification.markup,
+                "raised_at": notification.raised_at,
+                "identity": notification.identity,
+            })
+        else:
+            super()._on_notify(event)
+
+    def _unnotify(self, notification, refresh=True):
+        if notification.identity in self._forwarded_notifications:
+            send_notification_action("dismiss", notification.identity)
+        super()._unnotify(notification, refresh)
+
+    def action_view_command_output(self, run_id):
+        for notification in self._notifications:
+            if f"app.view_command_output({run_id})" in notification.message:
+                send_notification_action("view", notification.identity)
+                self.action_focus_browser()
+                return
+
+    def sync_notifications(self, state):
+        entries = state.get("notifications", [])
+        identities = {entry["identity"] for entry in entries}
+        for notification in list(self._notifications):
+            if notification.identity in self._forwarded_notifications and notification.identity not in identities:
+                super()._unnotify(notification, refresh=False)
+        self._forwarded_notifications = identities
+        for entry in entries:
+            values = dict(entry)
+            if values["timeout"] is None:
+                values["timeout"] = float("inf")
+            self._notifications.add(Notification(**values))
+        self._refresh_notifications()
 
     def poll_state(self):
         state = read_state()
@@ -92,6 +135,7 @@ class WorkspacePane(TuiBrowserMixin, App):
         self.register_theme(textual_theme(self.theme_colors))
         self.refresh_css(animate=False)
         if self.role == "animation":
+            self.sync_notifications(state)
             widget = self.query_one(TerminalAnimation)
             widget.styles.width = "100%"
             widget.styles.height = "100%"
