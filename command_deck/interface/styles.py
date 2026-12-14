@@ -3,22 +3,19 @@
 LAYOUT_CSS = """
     Screen { background: transparent; color: $deck-text; overflow: hidden; }
     CommandDeck { background: transparent; color: $deck-text; }
-    #root { width: 1fr; height: 1fr; layout: vertical; overflow: hidden; }
-    #header { height: 8; min-width: 0; align: center middle; background: transparent; overflow-x: hidden; scrollbar-size: 0 0; }
-    #banner { width: 100%; max-width: 160; max-height: 60; min-width: 0; height: 8; margin: 0; border: none; background: transparent; }
+    #root { margin: 0; padding: 0; width: 1fr; height: 1fr; layout: vertical; overflow: hidden; }
     Select { height: 1; border: none; background: transparent; color: $deck-text; }
     Select > SelectCurrent { height: 1; border: none; padding: 0 1; background: transparent; }
     Label, Static, Checkbox { background: transparent; }
     Button { background: transparent; }
     Select:focus > SelectCurrent { border: none; background: $deck-selection-background; }
-    #workspace { height: 1fr; min-height: 6; margin-bottom: 0; }
-    #browser { margin-right: 1; }
-    #browser { width: 1fr; border: none; background: transparent; }
+    #workspace { height: 1fr; min-height: 1; margin-bottom: 0; }
+    #browser { width: 40%; min-width: 0; border: none; background: transparent; }
     #preview-panel { width: 60%; min-width: 0; background: transparent; }
-    #workspace.narrow #browser { width: 1fr; }
-    #workspace.narrow #preview-panel { width: 1fr; }
+    #workspace.narrow #browser { width: 40%; }
+    #workspace.narrow #preview-panel { width: 60%; }
     #workspace.narrow #preview-card { padding: 0; }
-    #preview-card { width: 1fr; height: 1fr; border: none; background: transparent; padding: 0 1; }
+    #preview-card { width: 1fr; height: 1fr; border: round $deck-preview-border; background: transparent; padding: 0 1; }
     #preview-heading { height: 1; margin: 0; }
     #preview-title { width: 1fr; height: 1; color: $deck-text; text-style: bold; text-wrap: nowrap; text-overflow: ellipsis; }
     #preview-scroll { width: 1fr; height: 1fr; background: transparent; scrollbar-size: 0 0; }
@@ -33,13 +30,15 @@ LAYOUT_CSS = """
     DataTable > .datatable > .datatable--header { background: transparent; }
     DataTable > .datatable--hover { background: $deck-hover-background; }
     .buttons { height: 1; margin-bottom: 1; }
-    #main-actions { width: 1fr; height: 1; dock: bottom; layout: grid; grid-size: 8; grid-columns: 1fr; grid-rows: 1; overflow: hidden; scrollbar-size: 0 0; margin: 0; padding: 0; background: transparent; }
-    #main-actions Button { width: 1fr; min-width: 0; height: 1; margin: 0; content-align: center middle; background: transparent; text-style: none; }
+    #main-actions { width: 1fr; height: 1; layout: horizontal; overflow: hidden; scrollbar-size: 0 0; margin: 0; padding: 0; background: transparent; }
+    #main-actions Button { padding: 0; width: 3; min-width: 0; height: 1; margin: 0; content-align: center middle; background: transparent; text-style: none; }
+    #main-actions #import-command { width: 1fr; max-width: 36; min-width: 0; height: 1; padding: 0; margin: 0; border: none; background: transparent; }
     #main-actions Button:hover, #main-actions Button:focus,
     .recent-row Button:hover, .recent-row Button:focus { background: $deck-button-focus-background; color: $deck-selection-text; text-style: bold; }
     #menu-options { height: auto; }
     #menu-options Button { width: auto; min-width: 0; margin: 0 0 1 0; padding: 0 1; background: transparent; }
     #menu-options Button:last-child { margin-bottom: 0; }
+    #menu-options Button:hover, #menu-options Button:focus { background: $deck-button-focus-background; color: $deck-selection-text; }
     #small-dialog > Label { height: auto; margin-bottom: 1; color: $deck-secondary; text-style: bold; }
     Button { width: auto; min-width: 5; height: 1; margin-right: 1; padding: 0; color: $deck-primary; background: transparent; border: none; }
     #new { color: $deck-new-button; }
@@ -60,6 +59,8 @@ LAYOUT_CSS = """
     ToastRack Toast { width: 60; max-width: 90%; height: auto; padding: 0 1; margin-top: 0; max-height: 6; overflow-y: hidden; color: $deck-text; background: transparent; border: round $deck-small-dialog-border; }
     ToastRack Toast .toast--title { color: $deck-primary; text-style: bold; }
     ModalScreen { align: center middle; background: transparent; opacity: 1; }
+    AnimationViewer { background: $deck-background; }
+    AnimationViewer #animation-dialog { background: $deck-background; }
     SelectOverlay { background: transparent; }
     SelectOverlay > Vertical { background: transparent; border: round $deck-accent; }
     SelectOverlay > Vertical > SelectCurrent { background: transparent; }
@@ -92,6 +93,13 @@ LAYOUT_CSS = """
         padding: 1 2;
         overflow-y: auto;
     }
+    #settings-tools Static, #settings-sections > Static { height: auto; margin-bottom: 1; color: $deck-muted; }
+    #settings-tools Button { margin-bottom: 1; }
+    .settings-preview-section { height: auto; margin-bottom: 1; }
+    .settings-preview-section Static { height: 1; color: $deck-secondary; }
+    .settings-section-buttons { height: 1; }
+    .settings-section-buttons Button { min-width: 0; margin-right: 1; }
+    #settings-buttons { height: 1; }
     #settings-dialog { width: 94%; max-width: 112; height: 94%; border: round $deck-accent; background: transparent; padding: 0 1; }
     #settings-heading { height: 1; margin: 0; color: $deck-primary; text-style: bold; }
     #settings-pickers { height: 2; margin: 0; }

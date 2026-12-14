@@ -105,7 +105,7 @@ class TuiExecutionMixin:
             return
         self.launch_details(selections, index, details)
 
-    def edit_command(self, selected=None):
+    def edit_command(self, selected=None, *, initial_command=""):
         if selected and selected[0] == history.POPULAR_CATEGORY:
             self.set_status(
                 "Popular terminal commands are generated from shell history."
@@ -133,7 +133,12 @@ class TuiExecutionMixin:
             changed.setdefault(category, {})[title] = details
             self.persist(snapshot, changed)
 
-        self.push_screen(CommandEditor(snapshot, *(selected or ("", ""))), saved)
+        self.push_screen(
+            CommandEditor(
+                snapshot, *(selected or ("", "")), initial_command=initial_command
+            ),
+            saved,
+        )
 
     def paste_recent_command(self, command):
         if command is None:

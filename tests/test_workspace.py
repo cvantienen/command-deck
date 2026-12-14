@@ -19,41 +19,118 @@ from textual.widgets import Static
 from command_deck.core import config
 from command_deck.interface.panes import WorkspacePane
 from command_deck.interface.tui import CommandDeck
-from command_deck.shell.workspace import ROLE_ENV, STATE_ENV, publish_state, read_state, send_notification_action
+from command_deck.shell.workspace import (
+    ROLE_ENV,
+    STATE_ENV,
+    publish_state,
+    read_state,
+    send_notification_action,
+)
 from command_deck.shell import terminal
 from tests.deck_test_case import DeckTestCase
 
 
 class WorkspaceTests(DeckTestCase):
-    async def test_notifications_forward_to_animation_and_actions_return_to_browser(self):
-        with tempfile.TemporaryDirectory() as directory, patch.dict(
-            os.environ, {STATE_ENV: directory, ROLE_ENV: "browser"}
+    async def test_two_equal_panels_and_flush_transparent_command_bar(self):
+        from textual.widgets import Input
+
+        app = CommandDeck()
+        async with app.run_test(size=(120, 14)) as pilot:
+            await pilot.pause()
+            panels = [
+                app.query_one(selector) for selector in ("#browser", "#preview-panel")
+            ]
+            self.assertEqual([panel.region.width for panel in panels], [48, 72])
+            self.assertEqual([panel.region.x for panel in panels], [0, 48])
+            bar = app.query_one("#main-actions")
+            field = app.query_one("#import-command", Input)
+            self.assertEqual(bar.region.bottom, 14)
+            self.assertEqual(field.styles.background.a, 0)
+            self.assertEqual(tuple(field.styles.padding), (0, 0, 0, 0))
+            self.assertEqual(tuple(bar.styles.margin), (0, 0, 0, 0))
+            before = self.stats_refresh.call_count
+            app.action_refresh()
+            self.assertEqual(self.stats_refresh.call_count, before)
+            for width, height in ((65, 8), (99, 9), (80, 6), (120, 20)):
+                await pilot.resize_terminal(width, height)
+                await pilot.pause()
+                self.assertEqual(bar.region.bottom, height)
+                self.assertEqual(app.query_one("#workspace").region.bottom, height)
+                self.assertEqual(app.query_one("#preview-card").region.bottom, height)
+
+    async def test_boot_stats_disappear_on_preview_and_late_result_cannot_restore_them(
+        self,
+    ):
+        from command_deck.interface.sections import DescriptionBox
+
+        app = CommandDeck(collapse_categories=True)
+        async with app.run_test(size=(100, 20)) as pilot:
+            await pilot.pause()
+            panel = app.query_one(DescriptionBox)
+            panel.show_boot_stats(Text("CPU: Test\nMemory: 4 GiB"))
+            self.assertIn("CPU: Test", app.query_one("#preview").render().plain)
+            app.action_refresh()
+            self.assertIn("CPU: Test", app.query_one("#preview").render().plain)
+            await pilot.press("enter", "down")
+            await pilot.pause()
+            self.assertIn("echo demo", app.query_one("#preview").render().plain)
+            panel.show_boot_stats(Text("CPU: Late"))
+            self.assertNotIn("CPU:", app.query_one("#preview").render().plain)
+            app.action_refresh()
+            self.assertNotIn("CPU:", app.query_one("#preview").render().plain)
+
+    async def test_categories_start_folded_and_refresh_keeps_opened_category(self):
+        self.data["Utilities"] = {"Other": self.data["Development"]["Sample"].copy()}
+        self.path.write_text(config.tomli_w.dumps(self.data))
+        app = CommandDeck(collapse_categories=True)
+        async with app.run_test(size=(100, 12)) as pilot:
+            await pilot.pause()
+            self.assertEqual(app.collapsed_categories, {"Development", "Utilities"})
+            self.assertEqual(app.table_rows, [None, None])
+            self.assertIsNone(app.selected())
+            await pilot.press("enter", "down")
+            await pilot.pause()
+            self.assertEqual(app.selected(), ("Development", "Sample"))
+            app.action_refresh()
+            await pilot.pause()
+            self.assertEqual(app.collapsed_categories, {"Utilities"})
+            self.assertEqual(app.selected(), ("Development", "Sample"))
+            for size in ((100, 12), (40, 10)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                actions = app.query_one("#main-actions")
+                self.assertEqual(actions.parent.id, "browser")
+                self.assertEqual(actions.region.bottom, size[1])
+                self.assertEqual(
+                    actions.region.width, app.query_one("#browser").content_size.width
+                )
+
+    async def test_browser_notifications_remain_visible_and_preview_forwards(self):
+        from textual.notifications import Notification, Notify
+
+        with patch.dict(
+            os.environ, {STATE_ENV: self.directory.name, ROLE_ENV: "browser"}
         ):
             browser = CommandDeck()
-            with patch.object(browser, "start_docs"), patch.object(browser, "on_screen_resume"):
+            with patch.object(browser, "start_docs"), patch.object(
+                browser, "on_screen_resume"
+            ):
                 async with browser.run_test(notifications=True) as pilot:
-                    browser.notify("Forwarded warning", title="Notice", severity="warning", timeout=30)
+                    browser.notify("Browser warning", timeout=30)
                     await pilot.pause()
-                    entries = read_state()["notifications"]
-                    self.assertTrue(any(entry["message"] == "Forwarded warning" for entry in entries))
-                    self.assertFalse(list(browser.screen.query("Toast")))
-                    entry = next(entry for entry in entries if entry["message"] == "Forwarded warning")
-                    animation = WorkspacePane("animation")
-                    with patch("command_deck.interface.animation_widget.TerminalAnimation.load_library"):
-                        async with animation.run_test(size=(80, 16), notifications=True) as animation_pilot:
-                            await animation_pilot.pause()
-                            self.assertTrue(animation.screen.query("Toast"))
-                            notification = next(item for item in animation._notifications if item.identity == entry["identity"])
-                            animation._unnotify(notification)
-                            browser.poll_notification_actions()
-                            self.assertFalse(any(item.identity == entry["identity"] for item in browser._notifications))
-                    from textual.notifications import Notification, Notify
+                    self.assertTrue(browser.screen.query("Toast"))
                     preview = WorkspacePane("preview")
-                    preview._on_notify(Notify(Notification("Preview error", severity="error")))
+                    preview._on_notify(
+                        Notify(Notification("Preview error", severity="error"))
+                    )
                     browser.poll_notification_actions()
-                    self.assertTrue(any(item.message == "Preview error" for item in browser._notifications))
-                    self.assertFalse(list(preview._notifications))
-                    notification = Notification("[@click=app.view_command_output(7)]View output[/]", timeout=float("inf"), markup=True)
+                    self.assertTrue(
+                        any(
+                            item.message == "Preview error"
+                            for item in browser._notifications
+                        )
+                    )
+                    notification = Notification("Output", timeout=float("inf"))
                     browser.command_notifications[7] = notification
                     browser._on_notify(Notify(notification))
                     send_notification_action("view", notification.identity)
@@ -62,10 +139,10 @@ class WorkspaceTests(DeckTestCase):
                         view.assert_called_once_with(7)
 
     @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
-    def test_real_four_pane_startup_preview_and_owned_shutdown(self):
+    def test_real_two_pane_startup_preview_and_owned_shutdown(self):
         socket = "deck-panes-" + uuid.uuid4().hex
         master, slave = pty.openpty()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 45, 140, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
 
         def drain():
             try:
@@ -111,7 +188,7 @@ class WorkspaceTests(DeckTestCase):
             ), patch.object(
                 terminal.shutil,
                 "get_terminal_size",
-                return_value=os.terminal_size((140, 45)),
+                return_value=os.terminal_size((80, 24)),
             ):
                 terminal.start_workspace()
             session = isolated("list-sessions", "-F", "#{session_id}")
@@ -129,43 +206,53 @@ class WorkspaceTests(DeckTestCase):
             panes = isolated(
                 "list-panes", "-t", session, "-F", "#{pane_id}\t#{pane_dead}"
             ).splitlines()
-            self.assertEqual(len(panes), 4)
+            self.assertEqual(len(panes), 2)
             self.assertTrue(all(line.endswith("\t0") for line in panes))
-            animation = isolated(
-                "show-options", "-qv", "-t", session, "@command-deck-animation"
+            self.assertEqual(
+                isolated("show-options", "-v", "-t", session, "pane-border-status"),
+                "off",
             )
             self.assertEqual(
+                isolated("show-options", "-v", "-t", session, "pane-border-lines"),
+                "spaces",
+            )
+            for option in ("pane-border-style", "pane-active-border-style"):
+                self.assertEqual(
+                    isolated("show-options", "-v", "-t", session, option),
+                    "fg=default,bg=default",
+                )
+            self.assertEqual(
                 isolated(
-                    "show-options", "-p", "-v", "-t", animation, "pane-border-format"
+                    "show-options", "-qv", "-t", session, "@command-deck-animation"
                 ),
                 "",
             )
-            browser_pane = isolated(
+            browser = isolated(
                 "show-options", "-qv", "-t", session, "@command-deck-browser"
             )
             self.assertEqual(
-                int(
-                    isolated("display-message", "-p", "-t", animation, "#{pane_width}")
-                ),
-                140,
+                isolated("show-options", "-qv", "-t", session, "@command-deck-preview"),
+                "",
             )
-            self.assertLess(
-                int(isolated("display-message", "-p", "-t", animation, "#{pane_top}")),
-                int(
-                    isolated("display-message", "-p", "-t", browser_pane, "#{pane_top}")
-                ),
+            self.assertEqual(
+                int(isolated("display-message", "-p", "-t", browser, "#{pane_width}")),
+                80,
             )
-            preview = isolated(
-                "show-options", "-qv", "-t", session, "@command-deck-preview"
-            )
+            isolated("send-keys", "-t", browser, "Enter")
+            time.sleep(0.3)
+            isolated("send-keys", "-t", browser, "Down")
             for _ in range(50):
-                captured = isolated("capture-pane", "-p", "-t", preview)
-                if "Command" in captured:
+                captured = isolated("capture-pane", "-p", "-t", browser)
+                if "Description" in captured:
                     break
                 time.sleep(0.1)
-            self.assertIn("Command", captured)
+            self.assertIn("Description", captured)
             shell = isolated(
                 "show-options", "-qv", "-t", session, terminal.OWNER_OPTION
+            )
+            self.assertGreaterEqual(
+                int(isolated("display-message", "-p", "-t", shell, "#{pane_height}")),
+                14,
             )
             with patch.dict(
                 os.environ, {terminal.SESSION_ENV: session, terminal.PANE_ENV: shell}
@@ -176,7 +263,7 @@ class WorkspaceTests(DeckTestCase):
                 )
             self.assertGreaterEqual(
                 int(isolated("display-message", "-p", "-t", shell, "#{pane_height}")),
-                20,
+                10,
             )
             browser = isolated(
                 "show-options", "-qv", "-t", session, "@command-deck-browser"
@@ -215,7 +302,7 @@ class WorkspaceTests(DeckTestCase):
                 state = read_state()
                 self.assertEqual(state["selection"], ["Development", "Sample"])
                 self.assertFalse(browser.query("#banner"))
-                self.assertFalse(browser.query_one("#preview-panel").display)
+                self.assertTrue(browser.query_one("#preview-panel").display)
             preview = WorkspacePane("preview")
             async with preview.run_test(size=(40, 25)) as pilot:
                 await pilot.pause()

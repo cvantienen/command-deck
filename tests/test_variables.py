@@ -15,6 +15,19 @@ class VariableTests(unittest.TestCase):
         self.assertEqual(shlex.split(result["commands"][0]), ["echo", value, value])
         self.assertEqual(details["commands"], ["echo {{item}} {{item}}"])
 
+    def test_quoted_literals_do_not_reject_unquoted_variables(self):
+        for command in [
+            'echo "literal text" {{item}} {{item}}',
+            "echo 'literal \" text' {{item}}",
+            r"echo \" {{item}}",
+        ]:
+            with self.subTest(command=command):
+                result = resolve_variables(
+                    {"commands": [command], "variables": {"item": {}}},
+                    {"item": "two words"},
+                )
+                self.assertEqual(shlex.split(result["commands"][0])[-1], "two words")
+
     def test_invalid_fields_and_unsafe_template_contexts_are_rejected(self):
         for command in [
             "echo {{missing}}",
@@ -22,6 +35,10 @@ class VariableTests(unittest.TestCase):
             'echo "{{item}}"',
             "echo --value={{item}}",
             'sh -c "echo {{item}} "',
+            'echo {{item}} " {{item}} "',
+            "echo {{item}} ' {{item}} '",
+            'echo " {{item}} " {{item}}',
+            'echo prefix" {{item}} " {{item}}',
         ]:
             with self.subTest(command=command), self.assertRaises(ValueError):
                 validate_variables({"commands": [command], "variables": {"item": {}}})

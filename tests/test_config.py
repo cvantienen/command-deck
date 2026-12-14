@@ -199,6 +199,37 @@ class ConfigTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     config.load_lists()
 
+    def test_json_migration_preserves_appearance_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            saved = Path(directory) / "commands.toml"
+            saved.with_suffix(".json").write_text(
+                json.dumps(
+                    {
+                        config.THEME_TABLE: {"primary": "#123456"},
+                        config.LAYOUT_TABLE: {"banner_height": 12},
+                        "Tools": {},
+                    }
+                )
+            )
+            with patch.object(config, "CONFIG_PATH", saved):
+                self.assertEqual(config.load_lists(), {"Tools": {}})
+                self.assertEqual(config.load_theme(), {"primary": "#123456"})
+                self.assertEqual(config.load_layout()["banner_height"], 12)
+                self.assertEqual(config.load_lists(), {"Tools": {}})
+
+    def test_missing_seed_returns_the_same_defaults_as_subsequent_loads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            saved = Path(directory) / "commands.toml"
+            seed = Path(directory) / "missing.toml"
+            with patch.object(config, "CONFIG_PATH", saved), patch.object(
+                config, "SEED_CONFIG_PATH", seed
+            ):
+                first = config.load_lists()
+                self.assertEqual(first, config.load_lists())
+                details = first["Development"]["Foundry Cost Report"]
+                self.assertFalse(details["confirm_before_run"])
+                self.assertFalse(details["status_popup"])
+
     def test_invalid_legacy_config_is_not_replaced_with_defaults(self):
         with tempfile.TemporaryDirectory() as directory:
             saved = Path(directory) / "command_lists.toml"

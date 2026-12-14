@@ -97,6 +97,12 @@ def wait_for_terminal_client(session):
         time.sleep(0.05)
 
 
+def workspace_ui_height(height, layout):
+    available = max(1, height - 1)
+    preferred = available * (100 - layout["workspace_shell_percent"]) // 100
+    return min(max(1, available - 1), max(4, preferred))
+
+
 def start_workspace():
     if shutil.which("tmux") is None:
         raise RuntimeError(
@@ -108,11 +114,6 @@ def start_workspace():
         width, height = map(int, dimensions.split())
     else:
         width, height = size.columns, size.lines
-    if width < 100 or height < 30:
-        raise RuntimeError(
-            "The four-pane workspace requires at least 100 columns × 30 rows. "
-            "Enlarge the terminal and launch again; the current workspace is unchanged."
-        )
     layout = config.load_layout()
     name = "command-deck-" + uuid.uuid4().hex[:12]
     directory = str(Path.cwd())
@@ -141,8 +142,16 @@ def start_workspace():
         tmux("set-option", "-t", session, "destroy-unattached", "off")
         tmux("set-option", "-t", session, "remain-on-exit", "off")
         tmux("set-option", "-t", session, STATE_OPTION, str(state_dir))
-        tmux("set-option", "-t", session, "pane-border-status", "top")
-        tmux("set-option", "-t", session, "pane-border-format", " #{pane_title} ")
+        tmux("set-option", "-t", session, "pane-border-status", "off")
+        tmux("set-option", "-t", session, "pane-border-lines", "spaces")
+        tmux("set-option", "-t", session, "pane-border-style", "fg=default,bg=default")
+        tmux(
+            "set-option",
+            "-t",
+            session,
+            "pane-active-border-style",
+            "fg=default,bg=default",
+        )
         tmux("set-option", "-t", session, "mouse", "on")
         tmux("select-pane", "-t", pane, "-T", "Execution shell")
 
@@ -164,7 +173,7 @@ def start_workspace():
             "-b",
             "-v",
             "-l",
-            f"{100 - layout['workspace_shell_percent']}%",
+            str(workspace_ui_height(height, layout)),
             "-t",
             pane,
             "-c",
@@ -174,51 +183,8 @@ def start_workspace():
             "#{pane_id}",
             pane_command("browser"),
         )
-        upper_height = height * (100 - layout["workspace_shell_percent"]) // 100
-        animation_height = max(4, min(layout["banner_height"], upper_height - 9))
-        animation = tmux(
-            "split-window",
-            "-b",
-            "-v",
-            "-l",
-            str(animation_height),
-            "-t",
-            browser,
-            "-c",
-            directory,
-            "-P",
-            "-F",
-            "#{pane_id}",
-            pane_command("animation"),
-        )
-        preview_width = max(
-            30, (width - 1) * (100 - layout["workspace_browser_percent"]) // 100
-        )
-        preview_width = min(preview_width, width - 31)
-        preview = tmux(
-            "split-window",
-            "-h",
-            "-l",
-            str(preview_width),
-            "-t",
-            browser,
-            "-c",
-            directory,
-            "-P",
-            "-F",
-            "#{pane_id}",
-            pane_command("preview"),
-        )
-        for role, target in (
-            ("browser", browser),
-            ("preview", preview),
-            ("animation", animation),
-        ):
-            tmux("set-option", "-t", session, f"@command-deck-{role}", target)
-        tmux("select-pane", "-t", animation, "-T", "")
-        tmux("set-option", "-p", "-t", animation, "pane-border-format", " ")
-        tmux("select-pane", "-t", browser, "-T", "Commands · Ctrl+A Settings")
-        tmux("select-pane", "-t", preview, "-T", "Description & command")
+        tmux("set-option", "-t", session, "@command-deck-browser", browser)
+        tmux("select-pane", "-t", browser, "-T", "Command Deck · Ctrl+A Settings")
         tmux("select-pane", "-t", browser)
         if os.environ.get("TMUX"):
             tmux("switch-client", "-t", session)
@@ -239,35 +205,13 @@ def resize_workspace(layout):
         "display-message", "-p", "-t", shell, "#{window_width} #{window_height}"
     )
     width, height = map(int, dimensions.split())
-    if width < 100 or height < 30:
-        raise RuntimeError(
-            "Workspace is smaller than 100 columns × 30 rows; enlarge it to change pane sizes."
-        )
-    panes = {}
-    for role in ("animation", "browser", "preview"):
-        pane = tmux("show-options", "-qv", "-t", session, f"@command-deck-{role}")
-        if (
-            not pane
-            or tmux("display-message", "-p", "-t", pane, "#{session_id}") != session
-        ):
-            raise RuntimeError(
-                "Workspace pane is missing or belongs to another session."
-            )
-        panes[role] = pane
-    upper_height = height * (100 - layout["workspace_shell_percent"]) // 100
-    animation_height = max(4, min(layout["banner_height"], upper_height - 9))
-    browser_width = min(
-        width - 31, max(30, (width - 1) * layout["workspace_browser_percent"] // 100)
-    )
     tmux(
         "resize-pane",
         "-t",
         shell,
         "-y",
-        str(max(8, height * layout["workspace_shell_percent"] // 100)),
+        str(max(1, height - workspace_ui_height(height, layout) - 1)),
     )
-    tmux("resize-pane", "-t", panes["animation"], "-y", str(animation_height))
-    tmux("resize-pane", "-t", panes["browser"], "-x", str(browser_width))
 
 
 def command_for_details(details: dict[str, object]) -> str:

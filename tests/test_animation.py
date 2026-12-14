@@ -66,63 +66,15 @@ class AnimationTests(unittest.IsolatedAsyncioTestCase):
                 for frame in frames:
                     frame.image.close()
 
-    async def test_workspace_pane_keeps_fixed_image_scale_on_resize(self):
-        from command_deck.interface.panes import WorkspacePane
-
-        app = WorkspacePane("animation")
-        with patch.object(TerminalAnimation, "load_library"), patch(
-            "command_deck.interface.panes.read_state", return_value=None
-        ):
-            async with app.run_test(size=(120, 16)) as pilot:
-                widget = app.query_one(TerminalAnimation)
-                image = Image.new("RGBA", (180, 40), "green")
-                for y in range(40):
-                    for x in range(180):
-                        image.putpixel((x, y), (x, y, 123, 255))
-                original = image.tobytes()
-                widget._use_animation((AnimationFrame(image, 10),), "scene.apng", 0)
-                prepared = widget._prepared_frames[(0, 160)]
-                self.assertEqual(prepared.size, (160, 36))
-                for width, height in ((120, 16), (60, 20), (160, 24)):
-                    with patch.object(
-                        Image.Image, "resize", side_effect=AssertionError("must not rescale on resize")
-                    ):
-                        await pilot.resize_terminal(width, height)
-                        await pilot.pause()
-                    self.assertIs(widget._prepared_frames[(0, 160)], prepared)
-                    rendered = widget._rendered_frames[widget._displayed_key]
-                    self.assertEqual(len(rendered.plain.splitlines()), height)
-                    self.assertTrue(
-                        all(len(line) == width for line in rendered.plain.splitlines())
-                    )
-                    colored = [span for span in rendered.spans if span.style.color]
-                    left = max(0, (160 - width) // 2)
-                    top = max(0, (36 - height * 2) // 2)
-                    self.assertEqual(
-                        tuple(colored[0].style.color.triplet), prepared.getpixel((left, top))[:3]
-                    )
-                    self.assertEqual(
-                        tuple(colored[-1].style.bgcolor.triplet),
-                        prepared.getpixel((left + min(160, width) - 1, top + min(36, height * 2) - 1))[:3],
-                    )
-                    self.assertEqual(image.tobytes(), original)
-                widget._use_animation(
-                    (AnimationFrame(Image.new("RGBA", (2, 2), "red"), 10),),
-                    "replacement.apng", 1,
-                )
-                with self.assertRaises(ValueError):
-                    prepared.getpixel((0, 0))
-                await widget.remove()
-                self.assertFalse(widget._prepared_frames)
-
-    async def test_embedded_banner_keeps_prepared_scale_on_resize(self):
-        from command_deck.interface.sections import HeaderBox
+    async def test_animation_modal_keeps_prepared_scale_on_resize(self):
+        from command_deck.interface.animation_widget import AnimationViewer
 
         app = App()
         with patch.object(TerminalAnimation, "load_library"):
             async with app.run_test(size=(160, 24)) as pilot:
-                await app.mount(HeaderBox())
-                widget = app.query_one(TerminalAnimation)
+                app.push_screen(AnimationViewer())
+                await pilot.pause()
+                widget = app.screen.query_one(TerminalAnimation)
                 widget.styles.width = "100%"
                 widget.styles.height = "100%"
                 image = Image.new("RGBA", (180, 48))
@@ -134,7 +86,9 @@ class AnimationTests(unittest.IsolatedAsyncioTestCase):
                 prepared = widget._prepared_frames[(0, 160)]
                 self.assertEqual(prepared.size, (160, 43))
                 with patch.object(
-                    Image.Image, "resize", side_effect=AssertionError("must not rescale on resize")
+                    Image.Image,
+                    "resize",
+                    side_effect=AssertionError("must not rescale on resize"),
                 ):
                     for size in ((160, 24), (80, 16), (200, 30)):
                         await pilot.resize_terminal(*size)
@@ -143,7 +97,9 @@ class AnimationTests(unittest.IsolatedAsyncioTestCase):
                         rendered = widget._rendered_frames[widget._displayed_key]
                         colored = [span for span in rendered.spans if span.style.color]
                         self.assertIs(widget._prepared_frames[(0, 160)], prepared)
-                        expected = render_frame(prepared, width, height, source_pixels=True)
+                        expected = render_frame(
+                            prepared, width, height, source_pixels=True
+                        )
                         self.assertEqual(rendered.plain, expected.plain)
                         self.assertEqual(rendered.spans, expected.spans)
                         self.assertEqual(image.tobytes(), original)
@@ -179,37 +135,40 @@ class AnimationTests(unittest.IsolatedAsyncioTestCase):
     async def test_workspace_panes_have_no_opaque_background(self):
         from command_deck.interface.panes import WorkspacePane
 
-        for role in ("animation", "preview"):
-            with self.subTest(role=role), patch.object(TerminalAnimation, "load_library"), patch(
-                "command_deck.interface.panes.read_state", return_value=None
-            ):
+        for role in ("preview",):
+            with self.subTest(role=role), patch.object(
+                TerminalAnimation, "load_library"
+            ), patch("command_deck.interface.panes.read_state", return_value=None):
                 app = WorkspacePane(role)
                 async with app.run_test(size=(160, 24)) as pilot:
-                    if role == "animation":
-                        app.query_one(TerminalAnimation)._use_animation(
-                            (AnimationFrame(Image.new("RGBA", (2, 2), "black"), 10),),
-                            "black.apng", 0,
-                        )
-                    else:
-                        app.categories = {"Example": {"Test": {
-                            "commands": ["echo test"], "description": "Sample description"
-                        }}}
-                        app.preview("Example", "Test")
-                        rendered = app.query_one("#preview").render().plain
-                        self.assertIn("Description", rendered)
-                        self.assertIn("Command", rendered)
-                        self.assertFalse(set(rendered) & set("╭╮╰╯│─┌┐└┘"))
+                    app.categories = {
+                        "Example": {
+                            "Test": {
+                                "commands": ["echo test"],
+                                "description": "Sample description",
+                            }
+                        }
+                    }
+                    app.preview("Example", "Test")
+                    rendered = app.query_one("#preview").render().plain
+                    self.assertIn("Description", rendered)
+                    self.assertIn("Command", rendered)
+                    self.assertFalse(set(rendered) & set("╭╮╰╯│─┌┐└┘"))
                     await pilot.pause()
                     self.assertEqual(app.styles.background.a, 0)
                     strips = app.screen._compositor.render_full_update().strips
-                    segments = [segment for row in strips for strip in row for segment in strip]
+                    segments = [
+                        segment for row in strips for strip in row for segment in strip
+                    ]
                     self.assertTrue(segments)
                     for segment in segments:
                         if segment.style and segment.style.meta.get("animation_pixel"):
                             self.assertEqual(segment.style.bgcolor.triplet, (0, 0, 0))
                         elif segment.style and segment.style.bgcolor:
-                            self.assertTrue(segment.style.bgcolor.is_default,
-                                            (segment.text, segment.style))
+                            self.assertTrue(
+                                segment.style.bgcolor.is_default,
+                                (segment.text, segment.style),
+                            )
 
     def test_render_contains_wide_and_tall_images_without_crop(self):
         for size, expected in (
@@ -283,7 +242,10 @@ class AnimationTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(tuple(colored[0].style.color.triplet), first)
                         self.assertEqual(tuple(colored[-1].style.bgcolor.triplet), last)
                         self.assertTrue(
-                            all(len(line) == viewport[0] for line in rendered.plain.splitlines())
+                            all(
+                                len(line) == viewport[0]
+                                for line in rendered.plain.splitlines()
+                            )
                         )
 
     def test_small_source_stays_unscaled_centered_with_transparent_space(self):
@@ -410,6 +372,21 @@ class AnimationTests(unittest.IsolatedAsyncioTestCase):
                     widget._use_animation((), "second.apng", 1)
                     previous.stop.assert_called_once_with()
                     timer.assert_called_once_with(expected, widget._rotate_animation)
+
+    async def test_late_animation_load_after_close_releases_frames(self):
+        widget = TerminalAnimation()
+        app = App()
+        with patch.object(widget, "load_library"):
+            async with app.run_test() as pilot:
+                await app.mount(widget)
+                await widget.remove()
+                image = Image.new("RGBA", (8, 4), "red")
+                with patch.object(widget, "set_timer") as timer:
+                    widget._use_animation((AnimationFrame(image, 0.1),), "late.apng", 0)
+                    timer.assert_not_called()
+                with self.assertRaises(ValueError):
+                    image.getpixel((0, 0))
+                self.assertFalse(widget.frames)
 
     async def test_slow_rendering_increases_frame_delay(self):
         widget = TerminalAnimation()

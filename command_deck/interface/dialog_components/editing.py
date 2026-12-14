@@ -71,10 +71,11 @@ class CommandVariables(ModalScreen):
 class CommandEditor(ModalScreen):
     """Edit an option without changing configuration until Save is pressed."""
 
-    def __init__(self, categories, category="", title=""):
+    def __init__(self, categories, category="", title="", *, initial_command=""):
         super().__init__()
         self.categories = categories
         self.original = (category, title)
+        self.initial_command = initial_command
         self.initial_category = category
         self.details = categories.get(category, {}).get(title, {})
 
@@ -122,7 +123,10 @@ class CommandEditor(ModalScreen):
                 ),
             )
             yield Label("Shell commands")
-            yield TextArea("\n".join(self.details.get("commands", [])), id="commands")
+            yield TextArea(
+                self.initial_command or "\n".join(self.details.get("commands", [])),
+                id="commands",
+            )
             yield Checkbox(
                 "Confirm before running this command",
                 value=self.details.get("confirm_before_run", False),

@@ -24,6 +24,8 @@ class TuiBrowserMixin:
 
     def preview_category(self, category):
         self.preview_selection = None
+        if getattr(self, "showing_boot_stats", False):
+            return
         heading = self.query_one("#preview-title", Static)
         heading.update(
             Text(category or "No commands", no_wrap=True, overflow="ellipsis")
@@ -134,6 +136,7 @@ class TuiBrowserMixin:
         return False
 
     def preview(self, category, title, *, scroll_to_top=True):
+        self.showing_boot_stats = False
         details = self.categories[category][title]
         command = " && ".join(details["commands"])
         base_screen = self.screen_stack[0]
@@ -145,7 +148,13 @@ class TuiBrowserMixin:
             style=self.theme_colors["preview_text"],
         )
         starting_path = str(details.get("starting_path", "")).strip()
-        if starting_path:
+        visible_command = (
+            command if "command" in self.layout_settings["preview_widgets"] else ""
+        )
+        show_path = bool(starting_path) and starting_path not in (
+            str(details["description"]) + "\n" + visible_command
+        )
+        if show_path:
             home = str(Path.home())
             display_path = starting_path
             if starting_path == home or starting_path.startswith(home + "/"):
@@ -167,7 +176,7 @@ class TuiBrowserMixin:
             options.append("Popup")
         if options:
             description.append(
-                (" · " if starting_path else "\n") + " · ".join(options),
+                (" · " if show_path else "\n") + " · ".join(options),
                 style=self.theme_colors["secondary"],
             )
         highlighted = Syntax(

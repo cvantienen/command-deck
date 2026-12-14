@@ -32,12 +32,6 @@ class ThemeSettings(ModalScreen):
             "seconds",
         ),
         "workspace_shell_percent": ("Shell height", 20, 70, "% of workspace"),
-        "workspace_browser_percent": (
-            "Command browser width",
-            20,
-            70,
-            "% of command / preview row",
-        ),
     }
     GROUPS: ClassVar[dict[str, tuple[str, ...]]] = {
         "Core": (
@@ -93,35 +87,80 @@ class ThemeSettings(ModalScreen):
     }
 
     PRESETS: ClassVar[dict[str, dict[str, str]]] = {
-        "Default pastel": {},
+        "Midnight": {
+            "background": "#10141c",
+            "text": "#dce6f3",
+            "muted": "#9aaec6",
+            "primary": "#96cbd6",
+            "secondary": "#a9b9ed",
+            "accent": "#b4a7e8",
+            "selection_background": "#253b56",
+            "hover_background": "#1a283d",
+            "button_focus_background": "#304664",
+        },
         "Ocean": {
+            "background": "#0b1825",
+            "text": "#d9edf7",
+            "muted": "#98b8cc",
             "primary": "#7dcfff",
             "secondary": "#89ddff",
             "accent": "#82aaff",
-            "browser_border": "#7dcfff",
-            "preview_border": "#82aaff",
-            "terminal_border": "#73daca",
+            "selection_background": "#20445e",
+            "hover_background": "#152e42",
+            "button_focus_background": "#2b526e",
         },
-        "Warm dusk": {
-            "primary": "#e5c890",
-            "secondary": "#f2cdcd",
-            "accent": "#ca9ee6",
-            "browser_border": "#e5c890",
-            "preview_border": "#ca9ee6",
-            "terminal_border": "#a6d189",
+        "Slate": {
+            "background": "#141923",
+            "text": "#e0e7f2",
+            "muted": "#a8b5cc",
+            "primary": "#a5b9ef",
+            "secondary": "#b8c8e4",
+            "accent": "#c1b4ef",
+            "selection_background": "#35425d",
+            "hover_background": "#232d41",
+            "button_focus_background": "#41506d",
         },
         "High contrast": {
+            "background": "#080e18",
             "text": "#ffffff",
-            "preview_text": "#ffffff",
-            "terminal_text": "#ffffff",
-            "primary": "#00ffff",
-            "secondary": "#ffff00",
-            "muted": "#b0b0b0",
-            "browser_border": "#ffffff",
-            "preview_border": "#ffffff",
-            "terminal_border": "#ffffff",
+            "muted": "#c4d5ec",
+            "primary": "#8edfff",
+            "secondary": "#c6ceff",
+            "accent": "#cbb8ff",
+            "selection_background": "#304b70",
+            "hover_background": "#1c304b",
+            "button_focus_background": "#3b5b82",
         },
     }
+
+    @classmethod
+    def preset_colors(cls, name):
+        colors = palette(cls.PRESETS[name])
+        for key in (
+            "browser_background",
+            "preview_background",
+            "terminal_background",
+            "dialog_background",
+            "small_dialog_background",
+            "toolbar_background",
+            "banner_background",
+            "main_actions_background",
+            "utility_actions_background",
+            "actions_background",
+            "shortcut_background",
+            "status_background",
+        ):
+            colors[key] = colors["background"]
+        for key in ("preview_text", "terminal_text", "selection_text"):
+            colors[key] = colors["text"]
+        for key in ("browser_border", "editor_border", "new_button"):
+            colors[key] = colors["primary"]
+        for key in ("preview_border", "small_dialog_border", "edit_button"):
+            colors[key] = colors["accent"]
+        for key in ("category_button", "history_button", "terminal_border"):
+            colors[key] = colors["secondary"]
+        colors["terminal_focus_border"] = colors["primary"]
+        return colors
 
     COLOR_PALETTES: ClassVar[dict[str, tuple[str, ...]]] = {
         "Pastel": (
@@ -190,7 +229,7 @@ class ThemeSettings(ModalScreen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="settings-dialog"):
-            yield Label("Appearance", id="settings-heading")
+            yield Label("Settings", id="settings-heading")
             yield Static(
                 "Live preview · Save to keep changes · Esc to discard",
                 id="settings-instructions",
@@ -207,12 +246,19 @@ class ThemeSettings(ModalScreen):
                         tooltip="Presets replace the draft palette, not your saved settings.",
                     )
                 with Vertical(classes="settings-picker"):
-                    yield Label("Customize section", classes="settings-field-label")
+                    yield Label("Settings section", classes="settings-field-label")
                     yield Select(
-                        [(name, name) for name in self.GROUPS]
-                        + [
+                        [
+                            ("Appearance", "Core"),
                             ("Workspace", "Workspace"),
                             ("Panel padding", "Panel padding"),
+                            ("Preview Sections", "Preview Sections"),
+                            ("Tools", "Tools"),
+                        ]
+                        + [
+                            (f"Colors · {name}", name)
+                            for name in self.GROUPS
+                            if name != "Core"
                         ],
                         value="Core",
                         allow_blank=False,
@@ -225,7 +271,7 @@ class ThemeSettings(ModalScreen):
                         yield Label("Workspace", classes="settings-group-title")
                         yield Static(
                             "Pane sizes preview live; Save keeps them and Cancel restores them. "
-                            "Animation size and rotation update live across workspace panes.",
+                            "Animation rotation preferences update live. The upper panels stay equal width.",
                             id="settings-workspace-help",
                         )
                         for key, (
@@ -248,6 +294,44 @@ class ThemeSettings(ModalScreen):
                                 )
                         yield Button(
                             "Reset workspace", id="workspace-reset", compact=True
+                        )
+                    with Vertical(id="settings-tools", classes="settings-group"):
+                        yield Label("Tools", classes="settings-group-title")
+                        yield Static(
+                            "Help and configuration files. Config closes Settings and discards unsaved previews."
+                        )
+                        yield Button(
+                            "Docs",
+                            id="launch-docs",
+                            tooltip="Open the local user guide in your browser",
+                        )
+                        yield Button(
+                            "Config",
+                            id="config",
+                            tooltip="Open or reload the active TOML configuration",
+                        )
+                    with Vertical(id="settings-sections", classes="settings-group"):
+                        yield Label("Preview Sections", classes="settings-group-title")
+                        yield Static(
+                            "Choose which sections appear in the description panel and their order. Save keeps changes; Cancel restores them."
+                        )
+                        for widget_id in config.PREVIEW_WIDGET_IDS:
+                            with Vertical(classes="settings-preview-section"):
+                                yield Static("", id=f"section-state-{widget_id}")
+                                with Horizontal(classes="settings-section-buttons"):
+                                    for operation, label in (
+                                        ("add", "Add"),
+                                        ("remove", "Remove"),
+                                        ("up", "Move up"),
+                                        ("down", "Move down"),
+                                    ):
+                                        yield Button(
+                                            label,
+                                            id=f"widget-{operation}-{widget_id}",
+                                            compact=True,
+                                        )
+                        yield Button(
+                            "Reset sections", id="sections-reset", compact=True
                         )
                     with Vertical(id="settings-padding", classes="settings-group"):
                         yield Label("Panel padding", classes="settings-group-title")
@@ -272,15 +356,6 @@ class ThemeSettings(ModalScreen):
                                         id=f"layout-{key.replace('_', '-')}",
                                         classes="settings-padding-value",
                                     )
-                        with Horizontal(classes="settings-padding-row"):
-                            yield Label("Animation pane · preferred rows")
-                            yield Select(
-                                [(str(value), value) for value in range(8, 21)],
-                                value=self.draft_layout["banner_height"],
-                                allow_blank=False,
-                                id="layout-banner-height",
-                                classes="settings-padding-value",
-                            )
                         yield Button("Reset padding", id="layout-reset", compact=True)
                     for group, keys in self.GROUPS.items():
                         with Vertical(
@@ -351,6 +426,7 @@ class ThemeSettings(ModalScreen):
 
     def on_mount(self):
         self.update_layout()
+        self.update_sections()
         self.show_section("Core")
         self.apply_preview()
 
@@ -367,22 +443,73 @@ class ThemeSettings(ModalScreen):
     def show_section(self, group):
         for index, name in enumerate(self.GROUPS):
             self.query_one(f"#settings-group-{index}").display = name == group
+        self.query_one("#settings-tools").display = group == "Tools"
+        self.query_one("#settings-sections").display = group == "Preview Sections"
         self.query_one("#settings-padding").display = group == "Panel padding"
         self.query_one("#settings-workspace").display = group == "Workspace"
         self.query_one("#settings-editor").display = group not in (
             "Panel padding",
             "Workspace",
+            "Tools",
+            "Preview Sections",
         )
         self.query_one("#settings-content").scroll_home(animate=False)
         self.query_one("#settings-section-help", Static).update(
-            "Panel spacing · banner 8–20 rows, adapting to short windows"
+            "Panel spacing for commands and descriptions"
             if group == "Panel padding"
             else (
                 "Workspace proportions and animation preferences"
                 if group == "Workspace"
-                else self.SECTION_HELP[group]
+                else self.SECTION_HELP.get(
+                    group,
+                    (
+                        "Help and configuration"
+                        if group == "Tools"
+                        else "Visibility and order of description and command sections"
+                    ),
+                )
             )
         )
+
+    def update_sections(self):
+        widgets = self.draft_layout["preview_widgets"]
+        for widget_id in config.PREVIEW_WIDGET_IDS:
+            enabled = widget_id in widgets
+            index = widgets.index(widget_id) if enabled else -1
+            self.query_one(f"#section-state-{widget_id}", Static).update(
+                f"{widget_id.title()} · {index + 1} in preview"
+                if enabled
+                else f"{widget_id.title()} · hidden"
+            )
+            for operation in ("add", "remove", "up", "down"):
+                self.query_one(f"#widget-{operation}-{widget_id}", Button).disabled = {
+                    "add": enabled,
+                    "remove": not enabled,
+                    "up": not enabled or index == 0,
+                    "down": not enabled or index == len(widgets) - 1,
+                }[operation]
+
+    def preview_sections(self, button_id):
+        widgets = list(self.draft_layout["preview_widgets"])
+        if button_id == "sections-reset":
+            widgets = list(config.DEFAULT_LAYOUT["preview_widgets"])
+        else:
+            operation, widget_id = button_id.removeprefix("widget-").split("-", 1)
+            if widget_id not in config.PREVIEW_WIDGET_IDS:
+                return
+            if operation == "add" and widget_id not in widgets:
+                widgets.append(widget_id)
+            elif operation == "remove" and widget_id in widgets:
+                widgets.remove(widget_id)
+            elif operation in ("up", "down") and widget_id in widgets:
+                index = widgets.index(widget_id)
+                target = index + (-1 if operation == "up" else 1)
+                if 0 <= target < len(widgets):
+                    widgets[index], widgets[target] = widgets[target], widgets[index]
+        self.draft_layout["preview_widgets"] = widgets
+        self.app.apply_layout_settings(self.draft_layout)
+        self.update_sections()
+        self.apply_preview()
 
     def sync_editor(self):
         color = self.draft_colors[self.selected_color]
@@ -422,7 +549,12 @@ class ThemeSettings(ModalScreen):
     def section_changed(self, event):
         if isinstance(event.value, str):
             self.show_section(event.value)
-            if event.value in ("Panel padding", "Workspace"):
+            if event.value in (
+                "Panel padding",
+                "Workspace",
+                "Tools",
+                "Preview Sections",
+            ):
                 return
             self.selected_color = (
                 "primary" if event.value == "Core" else self.GROUPS[event.value][0]
@@ -441,7 +573,7 @@ class ThemeSettings(ModalScreen):
     @on(Select.Changed, "#settings-preset")
     def preset_changed(self, event):
         if event.value in self.PRESETS:
-            self.set_colors(palette(self.PRESETS[event.value]))
+            self.set_colors(self.preset_colors(event.value))
 
     def set_colors(self, colors):
         with self.prevent(Input.Changed):
@@ -531,7 +663,7 @@ class ThemeSettings(ModalScreen):
             for foreground in foregrounds
         ]
         return (
-            "Low contrast in popups · adjust text colors or popup surface colors"
+            "Low contrast in palette · adjust text colors; popup surfaces stay transparent"
             if min(ratios) < 4.5
             else "Text contrast preview looks good · terminal wallpaper can still affect legibility"
         )
@@ -544,7 +676,14 @@ class ThemeSettings(ModalScreen):
     def handle_button(self, event):
         event.stop()
         button_id = event.button.id or ""
-        if button_id.startswith(("pick-", "swatch-")):
+        if button_id.startswith("widget-") or button_id == "sections-reset":
+            self.preview_sections(button_id)
+        elif button_id == "launch-docs":
+            self.app.handle_action(button_id)
+        elif button_id == "config":
+            self.action_close()
+            self.app.call_later(self.app.handle_action, button_id)
+        elif button_id.startswith(("pick-", "swatch-")):
             prefix = "pick-" if button_id.startswith("pick-") else "swatch-"
             self.selected_color = button_id[len(prefix) :].replace("-", "_")
             self.sync_editor()
@@ -605,6 +744,9 @@ class ThemeSettings(ModalScreen):
                         if value != DEFAULT_COLORS[key]
                     },
                     layout=self.draft_layout,
+                )
+                self.app.observed_config_text = config.CONFIG_PATH.read_text(
+                    encoding="utf-8"
                 )
             except (OSError, RuntimeError, ValueError) as error:
                 self.query_one("#settings-error", Static).update(str(error))

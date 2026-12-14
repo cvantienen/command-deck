@@ -1,11 +1,11 @@
 # command-deck-schema: 2
 
 [__theme__]
-background = "#000000"
+background = "#10141c"
 text = "#e4e4e4"
-primary = "#96cbd6"
-secondary = "#c6a0d8"
-accent = "#bdacdc"
+primary = "#e5c890"
+secondary = "#f2cdcd"
+accent = "#ca9ee6"
 success = "#afd1b5"
 error = "#dfa9ad"
 warning = "#ddbc98"
@@ -36,17 +36,14 @@ preview_background = "#10141c"
 terminal_background = "#10141c"
 terminal_text = "#e4e4e4"
 status_background = "#111019"
-browser_border = "#96cbd6"
-preview_border = "#c6a0d8"
-terminal_border = "#9acfc6"
+browser_border = "#e5c890"
+preview_border = "#ca9ee6"
+terminal_border = "#a6d189"
 terminal_focus_border = "#ddbc98"
 editor_border = "#96cbd6"
 
 [__layout__]
-preview_widgets = [
-    "command",
-    "description",
-]
+workspace_shell_percent = 60
 
 [Development."Command Deck Build"]
 description = "Runs Bash script that creates a new built Deck app."

@@ -10,8 +10,46 @@ from time import perf_counter
 from PIL import Image
 from rich.style import Style
 from rich.text import Text
-from textual import work
-from textual.widgets import Static
+from textual import on, work
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, Static
+
+
+class AnimationViewer(ModalScreen):
+    """Full-deck animation overlay, with playback scoped to its lifetime."""
+
+    BINDINGS = [Binding("escape", "close", "Close", priority=True)]
+    DEFAULT_CSS = """
+    AnimationViewer { background: $background; align: center middle; }
+    AnimationViewer #animation-dialog { width: 100%; height: 100%; background: $background; }
+    AnimationViewer TerminalAnimation { width: 100%; height: 1fr; }
+    AnimationViewer #animation-close { width: 100%; height: 1; margin: 0; }
+    """
+
+    def __init__(self, rotation_interval=60):
+        super().__init__()
+        self.rotation_interval = rotation_interval
+
+    def compose(self):
+        with Vertical(id="animation-dialog"):
+            yield TerminalAnimation(
+                id="animation-image",
+                square=False,
+                fixed_width=160,
+                rotation_interval=self.rotation_interval,
+            )
+            yield Button("Close · Escape", id="animation-close", compact=True)
+
+    @on(Button.Pressed, "#animation-close")
+    def close_pressed(self, event):
+        event.stop()
+        self.action_close()
+
+    def action_close(self):
+        self.dismiss()
+
 
 ANIMATION_DIRECTORY = Path(__file__).resolve().parents[2] / "assets" / "animations"
 MAX_FRAMES = 240
@@ -61,7 +99,12 @@ def load_animation(path: Path) -> tuple[AnimationFrame, ...]:
 
 
 def render_frame(
-    image: Image.Image, width: int, height: int, *, square=True, source_pixels=False,
+    image: Image.Image,
+    width: int,
+    height: int,
+    *,
+    square=True,
+    source_pixels=False,
     fixed_width: int | None = None,
 ) -> Text:
     """Render fitted artwork or centered source pixels clipped to the viewport."""
@@ -179,6 +222,7 @@ class TerminalAnimation(Static):
         self.animation_path_index = -1
         self._loading_animation = False
         self._render_duration = 0.0
+        self._closed = False
 
     def on_mount(self):
         self._show_frame()
@@ -237,6 +281,10 @@ class TerminalAnimation(Static):
         self._prepared_frames.clear()
 
     def _use_animation(self, frames, name, path_index):
+        if self._closed:
+            for frame in frames:
+                frame.image.close()
+            return
         self._clear_prepared_frames()
         for frame in self.frames:
             frame.image.close()
@@ -287,7 +335,9 @@ class TerminalAnimation(Static):
                 prepared_key = (self.frame_index, self.fixed_width)
                 if prepared_key not in self._prepared_frames:
                     target_width = max(1, min(self.fixed_width, image.width))
-                    target_height = max(1, round(image.height * target_width / image.width))
+                    target_height = max(
+                        1, round(image.height * target_width / image.width)
+                    )
                     self._prepared_frames[prepared_key] = image.resize(
                         (target_width, target_height), resample=Image.Resampling.LANCZOS
                     )
@@ -317,6 +367,7 @@ class TerminalAnimation(Static):
         self._show_frame()
 
     def on_unmount(self):
+        self._closed = True
         if self._timer is not None:
             self._timer.stop()
         if self._rotation_timer is not None:

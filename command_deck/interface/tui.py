@@ -12,17 +12,14 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.notifications import Notification, Notify
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, DataTable, Static
-from textual.widgets._toast import ToastRack
+from textual.widgets import Button, DataTable
 
 from command_deck.core import config
 from command_deck.core.theme import palette, textual_theme
 from command_deck.docs.server import DOCS_ERRORS, DocsServer
 from command_deck.interface.sections import (
-    ButtonBox,
     CommandBox,
     DescriptionBox,
-    HeaderBox,
 )
 from command_deck.interface.styles import LAYOUT_CSS
 from command_deck.interface.tui_actions import TuiActionsMixin
@@ -31,7 +28,11 @@ from command_deck.interface.tui_execution import TuiExecutionMixin
 from command_deck.interface.widgets import TerminalBackgroundFilter
 from command_deck.shell import history
 from command_deck.shell.terminal import owned_session, resize_workspace, tmux
-from command_deck.shell.workspace import ROLE_ENV, publish_state, read_notification_actions
+from command_deck.shell.workspace import (
+    ROLE_ENV,
+    publish_state,
+    read_notification_actions,
+)
 
 
 class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
@@ -49,12 +50,15 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
         Binding("ctrl+n", "new_command", "New command", show=False),
         Binding("ctrl+t", "top_commands", "Top commands", priority=True),
         Binding("ctrl+s", "save_history", "History", priority=True),
-        Binding("ctrl+a", "appearance", "Appearance", priority=True),
+        Binding("ctrl+a", "appearance", "Settings", priority=True),
         Binding("ctrl+q", "quit", "Quit", priority=True),
     ]
 
-    def __init__(self):
+    def __init__(self, *, collapse_categories=True):
         super().__init__()
+        self.showing_boot_stats = collapse_categories
+        self._collapse_categories_on_start = collapse_categories
+        self._categories_initialized = False
         self.pane_mode = os.environ.get(ROLE_ENV) == "browser"
         self._dialog_zoomed = False
         self.theme_colors = palette()
@@ -103,12 +107,9 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="root"):
-            if not self.pane_mode:
-                yield HeaderBox()
             with Horizontal(id="workspace"):
                 yield CommandBox(id="browser")
                 yield DescriptionBox()
-            yield ButtonBox()
 
     def sync_workspace(self):
         if not self.pane_mode:
@@ -125,7 +126,11 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
                             "message": notification.message,
                             "title": notification.title,
                             "severity": notification.severity,
-                            "timeout": notification.timeout if notification.timeout != float("inf") else None,
+                            "timeout": (
+                                notification.timeout
+                                if notification.timeout != float("inf")
+                                else None
+                            ),
                             "markup": notification.markup,
                             "raised_at": notification.raised_at,
                             "identity": notification.identity,
@@ -140,17 +145,17 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
     def _refresh_notifications(self):
         if self.pane_mode:
             self.sync_workspace()
-            if self.is_mounted:
-                for rack in self.screen.query(ToastRack):
-                    rack.display = False
-            return
         super()._refresh_notifications()
-        if self.is_mounted:
-            header = self.screen_stack[0].query_one("#header")
-            for rack in self.screen.query(ToastRack):
-                rack.styles.offset = (header.region.x, header.region.y)
-                rack.styles.width = header.region.width
-                rack.styles.height = header.region.height
+        if (
+            self.is_mounted
+            and self.screen_stack
+            and self.screen_stack[0].query("#main-actions")
+        ):
+            actions = self.screen_stack[0].query_one("#main-actions")
+            for rack in self.screen.query("ToastRack"):
+                rack.styles.height = max(
+                    1, self.screen.size.height - actions.region.height
+                )
 
     def poll_notification_actions(self):
         for action in read_notification_actions():
@@ -163,7 +168,8 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
                 continue
             identity = action.get("identity")
             notification = next(
-                (item for item in self._notifications if item.identity == identity), None
+                (item for item in self._notifications if item.identity == identity),
+                None,
             )
             if notification is None:
                 continue
@@ -171,7 +177,12 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
                 self._unnotify(notification)
             elif action.get("action") == "view":
                 run_id = next(
-                    (key for key, value in self.command_notifications.items() if value.identity == identity), None
+                    (
+                        key
+                        for key, value in self.command_notifications.items()
+                        if value.identity == identity
+                    ),
+                    None,
                 )
                 if run_id is not None:
                     self.action_view_command_output(run_id)
@@ -208,10 +219,6 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
 
     def on_resize(self, event):
         self.query_one("#workspace").set_class(event.size.width < 80, "narrow")
-        self.query_one("#workspace").styles.min_height = (
-            1 if event.size.height < 12 else 2 if event.size.height < 20 else 6
-        )
-        self.update_banner_height(event.size.height, event.size.width)
         self.call_after_refresh(self._refresh_notifications)
         preview_selection = getattr(self, "preview_selection", None)
         if preview_selection:
@@ -222,17 +229,22 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
 
     def on_mount(self):
         if self.pane_mode:
-            self.query_one("#preview-panel").display = False
-            self.query_one("#browser").styles.width = "1fr"
-            self.query_one("#browser").styles.margin = 0
             self.set_interval(0.25, self.on_screen_resume)
             self.set_interval(0.2, self.poll_notification_actions)
         self.query_one(DataTable).add_column("Commands", width=1)
         self.action_refresh()
         self.set_interval(1, self.check_config_changes)
         self.start_docs()
+        if self.showing_boot_stats:
+            panel = self.query_one(DescriptionBox)
+            from rich.text import Text
+
+            panel.show_boot_stats(Text("Loading computer stats…"))
+            panel.refresh_stats()
 
     def check_config_changes(self):
+        if not self.screen_stack[0].query(DataTable):
+            return
         try:
             text = config.CONFIG_PATH.read_text(encoding="utf-8")
         except OSError:
@@ -282,6 +294,12 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
         self.apply_layout_settings(layout)
         categories[history.POPULAR_CATEGORY] = history.popular_category()
         self.categories = categories
+        if not self._categories_initialized:
+            if self._collapse_categories_on_start:
+                self.collapsed_categories.update(
+                    name for name in categories if name != history.POPULAR_CATEGORY
+                )
+            self._categories_initialized = True
         self.observed_config_text = text
         self.populate()
         self.set_status(f"Config loaded · {config.CONFIG_PATH}")
@@ -298,39 +316,20 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
                 self.preview(*self.table_rows[row][:2])
         self.sync_workspace()
 
-    def update_banner_height(self, terminal_height=None, terminal_width=None):
-        if self.pane_mode:
-            return
-        height = self.size.height if terminal_height is None else terminal_height
-        preferred = self.layout_settings["banner_height"]
-        width = self.size.width if terminal_width is None else terminal_width
-        columns = max(1, min(8, width // 10))
-        action_rows = (8 + columns - 1) // columns
-        banner_height = min(preferred, max(1, height - action_rows - 1), max(8, height - 9))
-        for selector in ("#header", "#banner"):
-            self.screen_stack[0].query_one(selector).styles.height = banner_height
-
     def apply_layout_settings(self, layout):
         previous = self.layout_settings
         self.layout_settings = config.DEFAULT_LAYOUT | config.validate_layout(layout)
         if (
             self.is_mounted
             and self.pane_mode
-            and any(
-                previous[key] != self.layout_settings[key]
-                for key in (
-                    "banner_height",
-                    "workspace_shell_percent",
-                    "workspace_browser_percent",
-                )
-            )
+            and previous["workspace_shell_percent"]
+            != self.layout_settings["workspace_shell_percent"]
         ):
             try:
                 resize_workspace(self.layout_settings)
             except RuntimeError as error:
                 self.notify(str(error), severity="warning")
         if self.is_mounted:
-            self.update_banner_height()
             for prefix, selector in (
                 ("browser", "#browser"),
                 ("preview", "#preview-card"),
@@ -339,6 +338,12 @@ class CommandDeck(TuiActionsMixin, TuiExecutionMixin, TuiBrowserMixin, App):
                     self.layout_settings[f"{prefix}_padding_y"],
                     self.layout_settings[f"{prefix}_padding_x"],
                 )
+        if (
+            self.is_mounted
+            and previous["preview_widgets"] != self.layout_settings["preview_widgets"]
+        ):
+            if self.preview_selection:
+                self.preview(*self.preview_selection)
         self.sync_workspace()
 
     @on(DataTable.RowHighlighted)

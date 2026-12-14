@@ -32,19 +32,39 @@ class TerminalTests(unittest.TestCase):
         self.state_patch.start()
         self.addCleanup(self.state_patch.stop)
 
-    def test_small_terminal_does_not_create_or_modify_workspace(self):
-        with patch.object(terminal.shutil, "which", return_value="tmux"), patch.dict(
-            os.environ, {}, clear=True
-        ), patch.object(
-            terminal.shutil,
-            "get_terminal_size",
-            return_value=os.terminal_size((80, 24)),
-        ), patch.object(
-            terminal, "tmux"
-        ) as call:
-            with self.assertRaisesRegex(RuntimeError, "100 columns"):
-                terminal.start_workspace()
-            call.assert_not_called()
+    def test_small_terminal_creates_workspace_with_usable_ui(self):
+        for width, height in ((80, 24), (40, 12), (20, 8)):
+            with self.subTest(size=(width, height)), patch.object(
+                terminal.shutil, "which", return_value="tmux"
+            ), patch.dict(os.environ, {}, clear=True), patch.object(
+                terminal.shutil,
+                "get_terminal_size",
+                return_value=os.terminal_size((width, height)),
+            ), patch.object(
+                terminal,
+                "tmux",
+                side_effect=lambda *args: (
+                    "$42\t%7" if args[0] == "new-session" else "%8"
+                ),
+            ), patch.object(
+                terminal.subprocess, "call", return_value=0
+            ):
+                self.assertEqual(terminal.start_workspace(), 0)
+                self.assertGreaterEqual(
+                    terminal.workspace_ui_height(
+                        height, {"workspace_shell_percent": 70}
+                    ),
+                    4,
+                )
+
+    def test_resize_small_workspace_preserves_ui_and_shell(self):
+        with patch.object(
+            terminal, "owned_session", return_value=("$42", "%7")
+        ), patch.object(terminal, "tmux", side_effect=["40 12", ""]) as call:
+            terminal.resize_workspace({"workspace_shell_percent": 70})
+            self.assertEqual(
+                call.call_args.args, ("resize-pane", "-t", "%7", "-y", "7")
+            )
 
     def test_source_entry_creates_workspace_and_inner_entry_cleans_only_owned_session(
         self,
@@ -140,13 +160,9 @@ class TerminalTests(unittest.TestCase):
             self.assertEqual(terminal.start_workspace(), 0)
         split = next(c.args for c in call.call_args_list if c.args[0] == "split-window")
         self.assertIn("-b", split)
-        self.assertEqual(split[split.index("-l") + 1], "60%")
+        self.assertEqual(split[split.index("-l") + 1], "13")
         splits = [c.args for c in call.call_args_list if c.args[0] == "split-window"]
-        self.assertEqual(len(splits), 3)
-        self.assertIn("COMMAND_DECK_PANE_ROLE=animation", splits[1][-1])
-        self.assertIn("-v", splits[1])
-        self.assertIn("COMMAND_DECK_PANE_ROLE=preview", splits[2][-1])
-        self.assertIn("-h", splits[2])
+        self.assertEqual(len(splits), 1)
         self.assertIn(terminal.sys.executable, split[-1])
         self.assertIn("COMMAND_DECK_SHELL_PANE=%7", split[-1])
         attach.assert_called_once_with(["tmux", "attach-session", "-t", "$42"])

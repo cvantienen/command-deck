@@ -18,7 +18,7 @@ DEFAULT_LAYOUT = {
     "banner_height": 16,
     "animation_columns": 32,
     "animation_rotation_seconds": 60,
-    "workspace_shell_percent": 40,
+    "workspace_shell_percent": 70,
     "workspace_browser_percent": 50,
     "browser_padding_x": 0,
     "browser_padding_y": 0,
@@ -265,9 +265,7 @@ def load_lists() -> dict[str, dict[str, dict[str, object]]]:
                 )
                 categories = normalize_categories(raw_data)
                 save_lists(categories)
-                if source != legacy_path and (
-                    THEME_TABLE in raw_data or LAYOUT_TABLE in raw_data
-                ):
+                if THEME_TABLE in raw_data or LAYOUT_TABLE in raw_data:
                     save_theme(
                         raw_data.get(THEME_TABLE, {}),
                         layout=raw_data.get(LAYOUT_TABLE, {}),
@@ -277,17 +275,19 @@ def load_lists() -> dict[str, dict[str, dict[str, object]]]:
                     f"Could not migrate or seed {source}: {error}"
                 ) from error
             return categories
-        categories = {
-            category: {
-                title: {
-                    "description": details["description"],
-                    "starting_path": details.get("starting_path", ""),
-                    "commands": details["commands"].copy(),
+        categories = normalize_categories(
+            {
+                category: {
+                    title: {
+                        "description": details["description"],
+                        "starting_path": details.get("starting_path", ""),
+                        "commands": details["commands"].copy(),
+                    }
+                    for title, details in entries.items()
                 }
-                for title, details in entries.items()
+                for category, entries in DEFAULT_LISTS.items()
             }
-            for category, entries in DEFAULT_LISTS.items()
-        }
+        )
         save_lists(categories)
         return categories
 

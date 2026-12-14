@@ -1,11 +1,13 @@
 """Main UI sections and command-table interaction."""
 
-from textual import events, on
+import subprocess
+
+from rich.text import Text
+from textual import events, on, work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Button, DataTable, Static
+from textual.widgets import Button, DataTable, Input, Static
 
-from command_deck.interface.animation_widget import TerminalAnimation
 from command_deck.interface.widgets import Action
 
 
@@ -40,21 +42,47 @@ class CommandBox(Vertical):
 
     def compose(self):
         yield CommandTable(id="command-table", cursor_type="row", show_header=False)
-
-
-class HeaderBox(Horizontal):
-    """Container for the terminal banner animation."""
-
-    def __init__(self):
-        super().__init__(id="header")
-
-    def compose(self):
-        yield TerminalAnimation(id="banner", square=False, fixed_width=160)
+        yield ButtonBox()
 
 
 class DescriptionBox(Vertical):
     def __init__(self):
         super().__init__(id="preview-panel")
+
+    @work(thread=True, exclusive=True, exit_on_error=False)
+    def refresh_stats(self):
+        try:
+            result = subprocess.run(
+                [
+                    "fastfetch",
+                    "--config",
+                    "none",
+                    "--logo",
+                    "none",
+                    "--structure",
+                    "Uptime:CPU:CPUUsage:Memory:Disk",
+                    "--pipe",
+                    "true",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            text = Text.from_ansi(
+                result.stdout[:32_768].strip() or "No system stats available."
+            )
+        except FileNotFoundError:
+            text = Text("Fastfetch is not installed. On macOS: brew install fastfetch")
+        except (OSError, subprocess.SubprocessError) as error:
+            text = Text(f"System stats unavailable: {error}")
+        self.app.call_from_thread(self.show_boot_stats, text)
+
+    def show_boot_stats(self, text):
+        if not getattr(self.app, "showing_boot_stats", False):
+            return
+        self.query_one("#preview-title", Static).update("Computer stats")
+        self.query_one("#preview", Static).update(text)
 
     def compose(self):
         with Vertical(id="preview-card"):
@@ -69,49 +97,37 @@ class DescriptionBox(Vertical):
                 yield preview
 
 
+MAIN_ACTIONS = (
+    Action("manage", "Manage"),
+    Action("animation", "Animation"),
+    Action("recent-commands", "Recent"),
+    Action("settings", "Settings"),
+    Action("recent-history", "Top"),
+    Action("save-history", "History"),
+)
+
+
 class ButtonBox(Horizontal):
-    """Wrapping rows containing the main application actions."""
+    """Compact options menu and command-import input below both panels."""
 
     def __init__(self):
-        super().__init__(id="main-actions", classes="buttons")
-        self.actions = (
-            Action("manage", "Manage"),
-            Action("launch-docs", "Docs"),
-            Action("recent-commands", "Recent"),
-            Action("settings", "Settings"),
-            Action("config", "Config"),
-            Action("recent-history", "Top"),
-            Action("save-history", "History"),
-            Action("new-category", "Category"),
-        )
+        super().__init__(id="main-actions")
 
     def compose(self) -> ComposeResult:
-        for action in self.actions:
-            button = Button(
-                action.label,
-                id=action.id,
-                variant=action.variant,
-                compact=True,
-            )
-            yield button
+        yield Button("☰", id="options", compact=True)
+        yield Input(placeholder="Paste a command…", id="import-command")
+        yield Button("→", id="import-submit", compact=True)
 
     def on_mount(self):
-        tooltips = {
-            "settings": "Settings: workspace, animation, theme, and panel spacing",
-            "config": "Open the config file or reload configuration",
-            "recent-history": "Top commands from shell history",
-            "save-history": "Export and open shell history",
-            "new-category": "Create a new category",
-        }
+        self.query_one("#options").tooltip = "Options"
+        self.query_one("#import-command").tooltip = (
+            "Paste a shell command to create a saved command"
+        )
+        self.query_one("#import-submit").tooltip = "Create command from input"
         for button in self.query(Button):
             button.styles.line_pad = 0
-            button.tooltip = tooltips.get(button.id, button.label.plain)
 
-    def on_resize(self, event):
-        columns = max(1, min(len(self.actions), event.size.width // 10))
-        self.styles.grid_size_columns = columns
-        self.styles.height = (len(self.actions) + columns - 1) // columns
-
-    @on(events.DescendantFocus)
-    def scroll_focused_action(self, event):
-        self.scroll_to_widget(event.widget, animate=False, force=True)
+    @on(Input.Submitted, "#import-command")
+    def import_submitted(self, event):
+        event.stop()
+        self.app.handle_action("import-submit")

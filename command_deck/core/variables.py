@@ -47,11 +47,27 @@ def validate_variables(details):
                 raise ValueError(
                     f"Invalid variable command quoting: {error}"
                 ) from error
-            for match in PLACEHOLDER.finditer(command):
-                if match[0] not in tokens:
+            starts = {
+                match.start(): match[0] for match in PLACEHOLDER.finditer(command)
+            }
+            quote = None
+            escaped = False
+            for position, character in enumerate(command):
+                if position in starts and (
+                    quote is not None or starts[position] not in tokens
+                ):
                     raise ValueError(
                         "Variables cannot appear inside quoted strings or shell scripts"
                     )
+                if escaped:
+                    escaped = False
+                elif character == "\\" and quote != "'":
+                    escaped = True
+                elif character in "\"'":
+                    if quote is None:
+                        quote = character
+                    elif quote == character:
+                        quote = None
     return variables
 
 

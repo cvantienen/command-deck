@@ -4,7 +4,7 @@ from unittest.mock import patch
 from rich.cells import cell_len
 from textual.app import App
 from textual.geometry import Region
-from textual.widgets import Button, Input, Label, Static, TextArea
+from textual.widgets import Button, Input, Label, Select, Static, TextArea
 
 from command_deck.core import config
 from command_deck.shell import history
@@ -16,6 +16,63 @@ from tests.deck_test_case import DeckTestCase
 
 
 class TextualTests(DeckTestCase):
+    async def test_import_opens_prefilled_editor_without_executing_and_can_save(self):
+        from textual.widgets import Select
+
+        app = CommandDeck()
+        command = "printf '%s\\n' hello && echo done"
+        with patch("command_deck.interface.tui_execution.launch_in_terminal") as launch:
+            async with app.run_test(size=(100, 35)) as pilot:
+                field = app.query_one("#import-command", Input)
+                field.value = command
+                await pilot.click("#import-submit")
+                await pilot.pause()
+                self.assertEqual(
+                    app.screen.query_one("#commands", TextArea).text, command
+                )
+                self.assertEqual(
+                    app.screen.query_one("#category-name", Select).value, "Development"
+                )
+                self.assertEqual(
+                    app.screen.query_one("#command-title", Input).value, ""
+                )
+                launch.assert_not_called()
+                app.screen.query_one("#command-title", Input).value = "Imported"
+                await pilot.click("#save")
+                await pilot.pause()
+                self.assertEqual(
+                    config.load_lists()["Development"]["Imported"]["commands"],
+                    [command],
+                )
+                field.focus()
+                field.value = "echo cancelled"
+                await pilot.press("enter")
+                await pilot.pause()
+                self.assertEqual(
+                    app.screen.query_one("#commands", TextArea).text, "echo cancelled"
+                )
+                await pilot.click("#cancel")
+                self.assertEqual(field.value, "echo cancelled")
+                self.assertNotIn("echo cancelled", config.load_lists()["Development"])
+                field.value = "   "
+                await pilot.click("#import-submit")
+                await pilot.pause()
+                self.assertEqual(len(app.screen_stack), 1)
+
+    async def test_options_icon_exposes_all_existing_actions(self):
+        from command_deck.interface.sections import MAIN_ACTIONS
+
+        app = CommandDeck()
+        async with app.run_test(size=(100, 20)) as pilot:
+            await pilot.click("#options")
+            await pilot.pause()
+            self.assertEqual(
+                {button.id for button in app.screen.query("#menu-options Button")},
+                {action.id for action in MAIN_ACTIONS} | {"cancel"},
+            )
+            await pilot.press("escape")
+            self.assertEqual(len(app.screen_stack), 1)
+
     async def test_action_rows_wrap_without_hiding_buttons(self):
         app = CommandDeck()
         async with app.run_test(size=(100, 24)) as pilot:
@@ -24,12 +81,15 @@ class TextualTests(DeckTestCase):
                 await pilot.pause()
                 actions = app.query_one("#main-actions")
                 buttons = list(actions.query(Button))
-                self.assertEqual(len(buttons), 8)
-                self.assertEqual(actions.region.height, (8 + max(1, min(8, width // 10)) - 1) // max(1, min(8, width // 10)))
+                self.assertEqual(len(buttons), 2)
+                self.assertEqual(actions.region.height, 1)
                 for button in buttons:
                     self.assertTrue(actions.region.contains_region(button.region))
-                    self.assertGreaterEqual(button.region.width, len(button.label.plain))
-                await pilot.click("#config")
+                    self.assertGreaterEqual(
+                        button.region.width, len(button.label.plain)
+                    )
+                await pilot.click("#manage")
+                await pilot.pause()
                 self.assertTrue(app.screen.query("#small-dialog"))
                 await pilot.press("escape")
 
@@ -45,21 +105,20 @@ class TextualTests(DeckTestCase):
             category_row = next(iter(app.category_rows))
             app.toggle_category(category_row)
             await pilot.pause()
-            self.assertEqual(table.get_row_at(category_row)[0].plain, app.category_rows[category_row].upper())
+            self.assertEqual(
+                table.get_row_at(category_row)[0].plain,
+                app.category_rows[category_row].upper(),
+            )
 
-    async def test_notifications_stay_within_animation_header(self):
+    async def test_notifications_stay_within_deck_without_header(self):
         app = CommandDeck()
         async with app.run_test(size=(80, 24), notifications=True) as pilot:
-            for size in ((80, 24), (40, 16)):
-                app._notifications.clear()
-                app._refresh_notifications()
-                await pilot.pause()
-                await pilot.resize_terminal(*size)
-                app.notify("Animation notification", timeout=10)
-                await pilot.pause()
-                header = app.query_one("#header")
-                for toast in app.screen.query("Toast"):
-                    self.assertTrue(header.region.contains_region(toast.region), (header.region, toast.region))
+            app.notify("Deck notification", timeout=10)
+            await pilot.pause()
+            self.assertFalse(app.query("#header, #banner"))
+            self.assertTrue(app.screen.query("Toast"))
+            for toast in app.screen.query("Toast"):
+                self.assertTrue(app.screen.region.contains_region(toast.region))
 
     async def test_transparent_surfaces_render_with_terminal_default_background(self):
         app = CommandDeck()
@@ -125,23 +184,21 @@ class TextualTests(DeckTestCase):
                 "\n".join(notification.message for notification in app._notifications),
             )
 
-    async def test_main_panels_stay_borderless_and_editor_keeps_focus_border(self):
+    async def test_preview_is_boxed_and_browser_stays_borderless(self):
         app = CommandDeck()
         async with app.run_test(size=(100, 35)) as pilot:
             table = app.query_one("#command-table")
             table.focus()
             await pilot.pause()
             expected = app.theme_colors["terminal_focus_border"]
-            self.assertEqual(
-                app.query_one("#browser").styles.border_top[0], ""
-            )
+            self.assertEqual(app.query_one("#browser").styles.border_top[0], "")
             preview = app.query_one("#preview")
             self.assertEqual(preview.styles.background.a, 0)
             preview.focus()
             await pilot.pause()
             self.assertEqual(
                 app.query_one("#preview-card").styles.border_top[0],
-                "",
+                "round",
             )
             self.assertEqual(app.query_one("#preview-card").styles.background.a, 0)
             self.assertEqual(app.query_one("#preview").styles.background.a, 0)
@@ -181,7 +238,7 @@ class TextualTests(DeckTestCase):
             actions = app.query_one("#main-actions")
             self.assertEqual(actions.region.height, 1)
             for button in actions.query(Button):
-                self.assertTrue(str(button.label)[0].isalnum())
+                self.assertIn(button.id, {"options", "import-submit"})
                 self.assertGreaterEqual(button.region.y, actions.region.y)
                 self.assertLessEqual(button.region.right, 80)
                 self.assertGreaterEqual(button.region.width, len(str(button.label)))
@@ -223,23 +280,13 @@ class TextualTests(DeckTestCase):
         app = CommandDeck()
         async with app.run_test(size=(100, 35)) as pilot:
             buttons = list(app.query("#main-actions Button"))
-            self.assertEqual(len(buttons), 8)
+            self.assertEqual(len(buttons), 2)
             self.assertEqual(
-                {button.id for button in buttons},
-                {
-                    "manage",
-                    "launch-docs",
-                    "recent-commands",
-                    "settings",
-                    "config",
-                    "recent-history",
-                    "save-history",
-                    "new-category",
-                },
+                {button.id for button in buttons}, {"options", "import-submit"}
             )
             self.assertEqual(len({button.region.y for button in buttons}), 1)
             self.assertTrue(all(button.region.height == 1 for button in buttons))
-            self.assertEqual(app.query_one("#main-actions").region.y, 34)
+            self.assertEqual(app.query_one("#main-actions").region.bottom, 35)
             self.assertFalse(app.query("#header Button"))
             panel_regions = [
                 app.query_one(selector).region
@@ -276,14 +323,22 @@ class TextualTests(DeckTestCase):
                 config.load_layout()["preview_widgets"],
                 ["description", "command"],
             )
-            await pilot.click("#manage")
-            await pilot.click("#terminal-widgets")
+            await pilot.press("ctrl+a")
+            app.screen.query_one("#settings-section", Select).value = "Preview Sections"
+            await pilot.pause()
             await pilot.pause()
             await pilot.click("#widget-down-description")
             await pilot.pause()
             self.assertEqual(
-                config.load_layout()["preview_widgets"],
-                ["command", "description"],
+                app.layout_settings["preview_widgets"], ["command", "description"]
+            )
+            self.assertEqual(
+                config.load_layout()["preview_widgets"], ["description", "command"]
+            )
+            await pilot.click("#theme-save")
+            await pilot.pause()
+            self.assertEqual(
+                config.load_layout()["preview_widgets"], ["command", "description"]
             )
             preview = app.query_one("#preview", Static)
             rendered = "\n".join(
@@ -292,9 +347,13 @@ class TextualTests(DeckTestCase):
             )
             self.assertLess(rendered.index("Command"), rendered.index("Description"))
 
-            await pilot.click("#manage")
-            await pilot.click("#terminal-widgets")
+            await pilot.press("ctrl+a")
+            app.screen.query_one("#settings-section", Select).value = "Preview Sections"
+            await pilot.pause()
             await pilot.click("#widget-remove-description")
+            await pilot.pause()
+            self.assertEqual(app.layout_settings["preview_widgets"], ["command"])
+            await pilot.click("#theme-save")
             await pilot.pause()
             self.assertEqual(config.load_layout()["preview_widgets"], ["command"])
             preview = app.query_one("#preview", Static)
@@ -304,75 +363,66 @@ class TextualTests(DeckTestCase):
             )
             self.assertNotIn("Description", rendered)
 
-            await pilot.click("#manage")
-            await pilot.click("#terminal-widgets")
+            await pilot.press("ctrl+a")
+            app.screen.query_one("#settings-section", Select).value = "Preview Sections"
+            await pilot.pause()
             await pilot.click("#widget-add-description")
+            await pilot.pause()
+            await pilot.click("#theme-save")
             await pilot.pause()
             self.assertEqual(
                 config.load_layout()["preview_widgets"],
                 ["command", "description"],
             )
 
-    async def test_embedded_animation_remains_visible_after_resize(self):
-        with patch.dict("os.environ", {"COMMAND_DECK_NO_BANNER": "1"}):
-            app = CommandDeck()
-            async with app.run_test(size=(80, 24)) as pilot:
-                await pilot.pause()
-                self.assertEqual(len(app.query("#banner")), 1)
-                self.assertGreater(app.query_one("#workspace").region.y, 0)
-                await pilot.resize_terminal(100, 35)
-                await pilot.pause()
-                self.assertEqual(app.query_one("#banner").region.height, 16)
-                self.assertGreater(app.query_one("#workspace").region.y, 0)
-                self.assertEqual(app.query_one("#main-actions").region.y, 34)
+    async def test_animation_opens_only_on_demand_and_closes(self):
+        from PIL import Image
+        from command_deck.interface.animation_widget import (
+            AnimationFrame,
+            TerminalAnimation,
+        )
 
-    async def test_banner_height_setting_previews_saves_and_adapts(self):
         app = CommandDeck()
-        async with app.run_test(size=(100, 35)) as pilot:
-            await pilot.pause()
-            self.assertEqual(app.query_one("#banner").region.height, 16)
-            await pilot.press("ctrl+a")
-            app.screen.query_one("#settings-section").value = "Panel padding"
-            await pilot.pause()
-            app.screen.query_one("#layout-banner-height").value = 20
-            await pilot.pause()
-            self.assertEqual(app.screen_stack[0].query_one("#banner").region.height, 20)
-            await pilot.click("#theme-save")
-            await pilot.pause()
-            self.assertEqual(config.load_layout()["banner_height"], 20)
-            await pilot.resize_terminal(80, 14)
-            await pilot.pause()
-            self.assertEqual(app.query_one("#banner").region.height, 8)
-            await pilot.resize_terminal(100, 35)
-            await pilot.pause()
-            self.assertEqual(app.query_one("#banner").region.height, 20)
-
-    async def test_banner_and_actions_share_header_at_short_heights(self):
-        app = CommandDeck()
-        async with app.run_test(size=(80, 14)) as pilot:
-            for width, height in ((100, 35), (80, 14), (40, 10)):
-                await pilot.resize_terminal(width, height)
-                await pilot.pause()
-                banner = app.query_one("#banner")
-                actions = app.query_one("#main-actions")
-                self.assertEqual(banner.region.height, min(16, max(8, height - 9)))
-                self.assertEqual(
-                    [len(line) for line in banner.render().plain.splitlines()],
-                    [min(width, banner.region.height * 2)]
-                    * min(banner.region.height, (width + 1) // 2),
-                )
-                self.assertLessEqual(banner.region.width, width)
-                self.assertEqual(actions.region.y, height - 1)
-                self.assertEqual(actions.region.height, 1)
-                self.assertEqual(
-                    app.query_one("#workspace").region.y, banner.region.bottom
-                )
-                self.assertFalse(app.query("#preview-panel #main-actions, #run"))
-                await pilot.click("#manage")
-                await pilot.pause()
-                self.assertTrue(app.screen.query("#small-dialog"))
-                await pilot.press("escape")
-                await pilot.pause()
+        with patch.object(TerminalAnimation, "load_library"):
+            async with app.run_test(size=(100, 35)) as pilot:
+                self.assertFalse(app.query(TerminalAnimation))
+                self.assertEqual(app.query_one("#workspace").region.y, 0)
+                for close_with in ("escape", "button"):
+                    await pilot.click("#animation")
+                    await pilot.pause()
+                    widget = app.screen.query_one(TerminalAnimation)
+                    self.assertEqual(
+                        widget.rotation_interval,
+                        app.layout_settings["animation_rotation_seconds"],
+                    )
+                    widget._use_animation(
+                        (
+                            AnimationFrame(Image.new("RGBA", (8, 4), "red"), 0.05),
+                            AnimationFrame(Image.new("RGBA", (8, 4), "blue"), 0.05),
+                        ),
+                        "local.apng",
+                        0,
+                    )
+                    self.assertEqual(
+                        app.screen.query_one("#animation-dialog").region,
+                        app.screen.region,
+                    )
+                    self.assertGreater(app.screen.styles.background.a, 0)
+                    widget._advance()
+                    self.assertEqual(widget.frame_index, 1)
+                    await pilot.resize_terminal(40, 18)
+                    await pilot.pause()
+                    self.assertLessEqual(widget.region.right, 40)
+                    if close_with == "escape":
+                        await pilot.press("escape")
+                    else:
+                        await pilot.click("#animation-close")
+                    await pilot.pause()
+                    self.assertEqual(len(app.screen_stack), 1)
+                    self.assertFalse(app.query(TerminalAnimation))
+                    self.assertTrue(widget._closed)
+                    self.assertFalse(widget._rendered_frames)
+                    await pilot.resize_terminal(100, 35)
 
     async def test_startup_toast_expiry_and_resize_do_not_reflow_menu(self):
         app = CommandDeck()
@@ -383,7 +433,6 @@ class TextualTests(DeckTestCase):
                 widgets = [
                     app.query_one(selector)
                     for selector in (
-                        "#banner",
                         "#workspace",
                         "#browser",
                         "#preview-card",
@@ -398,7 +447,7 @@ class TextualTests(DeckTestCase):
                 self.assertEqual([widget.region for widget in widgets], before)
                 self.assertEqual(
                     app.query_one("#workspace").region.bottom,
-                    app.query_one("#main-actions").region.y,
+                    app.query_one("#main-actions").region.bottom,
                 )
                 self.assertTrue(
                     all(
@@ -504,7 +553,7 @@ class TextualTests(DeckTestCase):
         app = CommandDeck()
         async with app.run_test(size=(80, 14)) as pilot:
             await pilot.pause()
-            self.assertEqual(app.query_one("#banner").region.height, 8)
+            self.assertFalse(app.query("#banner"))
             self.assertLessEqual(app.query_one("#workspace").region.bottom, 14)
             with patch(
                 "command_deck.interface.tui_execution.launch_in_terminal"
@@ -538,7 +587,7 @@ class TextualTests(DeckTestCase):
             self.assertFalse(app.query("#status"))
             self.assertEqual(
                 app.query_one("#workspace").region.y,
-                app.query_one("#banner").region.bottom,
+                0,
             )
             app.set_status("Could not save: [literal] settings")
             await pilot.pause()
@@ -583,12 +632,13 @@ class TextualTests(DeckTestCase):
                     widget = app.query_one(selector)
                     self.assertLessEqual(widget.region.right, width, selector)
                     strips = widget.render_lines(Region(0, 0, *widget.region.size))
-                    self.assertTrue(strips[0].text.endswith("╮"), selector)
-                    for strip in strips[1:-1]:
-                        self.assertTrue(
-                            strip.text.endswith("│"), (selector, strip.text)
-                        )
-                        self.assertNotEqual(strip.text[-2:], "││", selector)
+                    self.assertTrue(strips)
+                    if selector == "#browser":
+                        for strip in strips:
+                            self.assertFalse(set(strip.text) & set("╭╮╰╯│─"), selector)
+                    else:
+                        self.assertIn("╭", strips[0].text)
+                        self.assertIn("╮", strips[0].text)
                 for button in app.query("#main-actions Button"):
                     button.focus()
                     await pilot.pause()
@@ -615,6 +665,7 @@ class TextualTests(DeckTestCase):
         ) as browser:
             async with app.run_test(size=(80, 24)) as pilot:
                 self.docs_start.assert_called_once_with()
+                await pilot.pause()
                 await pilot.click("#launch-docs")
                 self.docs_start.assert_called_with(open_browser=True)
                 with patch.object(app, "call_from_thread") as notify:
@@ -651,24 +702,6 @@ class TextualTests(DeckTestCase):
                 await pilot.press("enter")
                 launch.assert_called_once_with([("Development", "Another")])
 
-    async def test_unicode_animation_keeps_playing_after_resize(self):
-        app = CommandDeck()
-        async with app.run_test(size=(100, 35)) as pilot:
-            for width, height in ((100, 35), (240, 35), (40, 35), (80, 14)):
-                await pilot.resize_terminal(width, height)
-                await pilot.pause()
-                banner = app.query_one("#banner")
-                self.assertEqual(banner.region.width, min(width, 160))
-                self.assertEqual(banner.region.x, max(0, (width - 160) // 2))
-                self.assertEqual(
-                    [len(line) for line in banner.render().plain.splitlines()],
-                    [banner.content_size.width] * banner.content_size.height,
-                )
-                frame_index = banner.frame_index
-                await pilot.pause(0.15)
-                self.assertNotEqual(banner.frame_index, frame_index)
-                self.assertEqual(app.query_one("#main-actions").region.y, height - 1)
-
     async def test_button_labels_have_visible_content_rows(self):
         app = CommandDeck()
         async with app.run_test(size=(100, 35)) as pilot:
@@ -702,14 +735,6 @@ class TextualTests(DeckTestCase):
             for control in app.screen.query("Button, Input, Select"):
                 self.assertEqual(control.region.height, 1, control.id)
             self.assertGreaterEqual(app.screen.query_one(TextArea).region.height, 10)
-            banner = app.query_one("#banner", Static)
-            banner_text = "".join(
-                segment.text
-                for line in banner.render_lines(Region(0, 0, *banner.region.size))
-                for segment in line
-            )
-            self.assertIn("▀", banner_text)
-            self.assertEqual(banner.region.height, 16)
             dialog = app.screen.query_one("#dialog")
             fields = dialog.query(".editor-field")
             self.assertEqual(len(fields), 4)
@@ -717,9 +742,6 @@ class TextualTests(DeckTestCase):
                 self.assertEqual(field.region.height, 2)
                 self.assertEqual(field.query_one(Label).region.width, 20)
             self.assertGreaterEqual(app.screen.query_one(TextArea).region.height, 4)
-            self.assertEqual(app.query_one("#banner").styles.background.a, 0)
-            self.assertNotIn("Command Deck", banner_text)
-            self.assertNotIn("▰", banner_text)
             self.assertEqual(app.query_one("#main-actions").styles.background.a, 0)
             self.assertFalse(app.query("#copy, #preview-actions"))
             for button in app.screen.query(Button):
@@ -744,7 +766,10 @@ class TextualTests(DeckTestCase):
                 workspace = app.query_one("#workspace")
                 self.assertGreaterEqual(workspace.region.height, 5)
                 self.assertFalse(app.query("#mini-terminal"))
-                self.assertEqual(app.query_one("#workspace").region.bottom, height - 1)
+                self.assertEqual(
+                    app.query_one("#workspace").region.bottom,
+                    app.query_one("#main-actions").region.bottom,
+                )
                 preview = app.query_one("#preview", Static)
                 for strip in preview.render_lines(Region(0, 0, *preview.region.size)):
                     for segment in strip:
@@ -789,7 +814,7 @@ class TextualTests(DeckTestCase):
                 await pilot.press("up", "enter")
                 await pilot.pause()
                 self.assertEqual(table.row_count, 3)
-                self.assertEqual(table.get_row_at(0)[0].plain, "+ DEVELOPMENT")
+                self.assertEqual(table.get_row_at(0)[0].plain, "DEVELOPMENT")
                 self.assertIsNone(app.selected())
                 self.assertIsNone(app.preview_selection)
                 self.assertFalse(app.query("#run"))
@@ -797,7 +822,7 @@ class TextualTests(DeckTestCase):
                 app.action_refresh()
                 await pilot.pause()
                 self.assertEqual(table.row_count, 3)
-                self.assertEqual(table.get_row_at(2)[0].plain, "Clear cache")
+                self.assertEqual(table.get_row_at(2)[0].plain, "- Clear cache")
                 table.focus()
                 await pilot.press("down", "down", "enter")
                 launch.assert_called_once_with([("Utilities", "Clear cache")])
@@ -816,7 +841,7 @@ class TextualTests(DeckTestCase):
                 await pilot.click(table, offset=(3, 0))
                 await pilot.pause()
                 self.assertEqual(table.row_count, 3)
-                self.assertEqual(table.get_row_at(1)[0].plain, "Sample")
+                self.assertEqual(table.get_row_at(1)[0].plain, "- Sample")
                 self.assertEqual(app.collapsed_categories, {"Utilities"})
                 launch.assert_not_called()
                 table.focus()
@@ -836,9 +861,9 @@ class TextualTests(DeckTestCase):
                 await pilot.pause()
                 table = app.query_one("#command-table")
                 self.assertEqual(len(table.columns), 1)
-                self.assertEqual(table.get_row_at(0)[0].plain, "- DEVELOPMENT")
-                self.assertEqual(table.get_row_at(2)[0].plain, "- UTILITIES")
-                self.assertEqual(table.get_row_at(3)[0].plain, "Clear cache")
+                self.assertEqual(table.get_row_at(0)[0].plain, "DEVELOPMENT")
+                self.assertEqual(table.get_row_at(2)[0].plain, "UTILITIES")
+                self.assertEqual(table.get_row_at(3)[0].plain, "- Clear cache")
                 table.focus()
                 await pilot.press("down")
                 await pilot.pause()
@@ -879,7 +904,7 @@ class TextualTests(DeckTestCase):
             self.assertEqual(preview.tooltip, details["starting_path"])
             self.assertIn("Path:", text)
             self.assertIn("…/er/", text)
-            self.assertIn("Confirm · Popup", text)
+            self.assertIn("Confirm · Popup", " ".join(text.split()))
             self.assertIn("echo demo", text)
             scroll = app.query_one("#preview-scroll")
             self.assertGreater(scroll.virtual_size.height, scroll.content_size.height)
@@ -902,8 +927,30 @@ class TextualTests(DeckTestCase):
             details["confirm_before_run"] = False
             details["status_popup"] = False
             app.preview("Development", "Sample")
-            self.assertNotIn("\n\n", preview.render().plain)
+            self.assertIn("Description", preview.render().plain)
             self.assertNotIn("Path:", preview.render().plain)
+
+    async def test_preview_avoids_repeated_path_without_changing_saved_command(self):
+        details = self.data["Development"]["Sample"]
+        details["starting_path"] = "/tmp/demo"
+        details["commands"] = ["cd /tmp/demo && echo ready"]
+        details["confirm_before_run"] = True
+        self.path.write_text(config.tomli_w.dumps(self.data))
+        app = CommandDeck()
+        async with app.run_test(size=(100, 35)) as pilot:
+            await pilot.pause()
+            preview = app.query_one("#preview", Static)
+            text = preview.render().plain
+            self.assertEqual(text.count("/tmp/demo"), 1)
+            self.assertNotIn("Path:", text)
+            self.assertIn("cd /tmp/demo && echo ready", text)
+            self.assertLess(text.index("Description"), text.index("Command"))
+            self.assertIn("Confirm", text)
+            self.assertEqual(preview.tooltip, "/tmp/demo")
+            app.categories["Development"]["Sample"]["commands"] = ["echo ready"]
+            app.preview("Development", "Sample")
+            self.assertEqual(preview.render().plain.count("/tmp/demo"), 1)
+            self.assertIn("Path:", preview.render().plain)
 
     async def test_preview_shows_description_then_optional_starting_path(self):
         self.data["Development"]["Sample"]["starting_path"] = "/tmp/demo folder"
@@ -1107,16 +1154,7 @@ class TextualTests(DeckTestCase):
             await pilot.pause()
             self.assertEqual(
                 {button.id for button in app.query("#main-actions Button")},
-                {
-                    "manage",
-                    "launch-docs",
-                    "recent-commands",
-                    "settings",
-                    "config",
-                    "recent-history",
-                    "save-history",
-                    "new-category",
-                },
+                {"options", "import-submit"},
             )
             self.assertFalse(app.query("#copy, #preview-actions"))
             for width, height in ((100, 35), (80, 24)):
@@ -1129,14 +1167,8 @@ class TextualTests(DeckTestCase):
                 self.assertEqual(heading.region.right, preview.region.right)
                 workspace = app.query_one("#workspace")
                 self.assertEqual(actions.region.x, 0)
-                self.assertEqual(actions.region.y, workspace.region.bottom)
+                self.assertEqual(actions.region.bottom, workspace.region.bottom)
                 self.assertEqual(actions.styles.background.a, 0)
-                app.query_one("#command-table").focus()
-                await pilot.hover("#banner")
-                await pilot.pause()
-                self.assertEqual(
-                    app.query_one("#manage").styles.color.rgb, (171, 205, 239)
-                )
                 await pilot.click("#manage")
                 await pilot.pause()
                 self.assertEqual(
@@ -1146,7 +1178,6 @@ class TextualTests(DeckTestCase):
                         "edit",
                         "delete",
                         "new-category",
-                        "terminal-widgets",
                         "delete-category",
                         "cancel",
                     },

@@ -34,7 +34,7 @@ def main(argv=None) -> int:
             return 1
     session, _ = owned_session()
     role = os.environ.get(ROLE_ENV, "browser")
-    if role in ("animation", "preview"):
+    if role == "preview":
         wait_for_terminal_client(session)
         from command_deck.interface.panes import run_pane
 

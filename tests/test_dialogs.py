@@ -15,12 +15,111 @@ from tests.deck_test_case import DeckTestCase
 
 
 class DialogTests(DeckTestCase):
+    async def test_settings_sections_cancel_reset_empty_save_and_boundaries(self):
+        app = CommandDeck()
+        async with app.run_test(size=(70, 24)) as pilot:
+            await pilot.click("#options")
+            ids = {button.id for button in app.screen.query("#menu-options Button")}
+            self.assertFalse(
+                ids & {"config", "launch-docs", "new-category", "terminal-widgets"}
+            )
+            await pilot.click("#settings")
+            screen = app.screen
+            screen.query_one("#settings-section", Select).value = "Preview Sections"
+            await pilot.pause()
+            self.assertFalse(screen.query_one("#settings-editor").display)
+            self.assertTrue(screen.query_one("#widget-up-description", Button).disabled)
+            self.assertTrue(screen.query_one("#widget-down-command", Button).disabled)
+            await pilot.click("#widget-remove-description")
+            await pilot.click("#widget-remove-command")
+            await pilot.pause()
+            self.assertEqual(app.layout_settings["preview_widgets"], [])
+            self.assertEqual(
+                config.load_layout()["preview_widgets"], ["description", "command"]
+            )
+            await pilot.click("#theme-cancel")
+            await pilot.pause()
+            self.assertEqual(
+                app.layout_settings["preview_widgets"], ["description", "command"]
+            )
+            await pilot.press("ctrl+a")
+            app.screen.query_one("#settings-section", Select).value = "Preview Sections"
+            await pilot.pause()
+            await pilot.click("#widget-remove-description")
+            app.screen.query_one("#sections-reset").scroll_visible(animate=False)
+            await pilot.pause()
+            await pilot.click("#sections-reset")
+            await pilot.pause()
+            self.assertEqual(
+                app.layout_settings["preview_widgets"], ["description", "command"]
+            )
+            await pilot.click("#widget-remove-description")
+            await pilot.click("#widget-remove-command")
+            await pilot.click("#theme-save")
+            await pilot.pause()
+            self.assertEqual(config.load_layout()["preview_widgets"], [])
+            self.assertEqual(
+                config.load_lists()["Development"]["Sample"]["commands"], ["echo demo"]
+            )
+
+    async def test_settings_tools_restore_draft_before_config_and_docs_keep_it(self):
+        app = CommandDeck()
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("ctrl+a")
+            screen = app.screen
+            screen.query_one("#settings-preset", Select).value = "Ocean"
+            screen.query_one("#settings-section", Select).value = "Tools"
+            await pilot.pause()
+            await pilot.click("#launch-docs")
+            self.docs_start.assert_any_call(open_browser=True)
+            self.assertIs(app.screen, screen)
+            self.assertEqual(app.theme_colors["background"], "#0b1825")
+            await pilot.click("#config")
+            await pilot.pause()
+            self.assertEqual(app.theme_colors, deck_theme.palette())
+            self.assertEqual(
+                {button.id for button in app.screen.query(Button)},
+                {"edit-toml", "refresh", "cancel"},
+            )
+            self.assertEqual(config.load_theme(), {})
+
+    async def test_dark_presets_replace_complete_palette_and_preserve_transparency(
+        self,
+    ):
+        from command_deck.interface.dialogs import ThemeSettings
+
+        app = CommandDeck()
+        async with app.run_test(size=(100, 35)) as pilot:
+            await pilot.press("ctrl+a")
+            screen = app.screen
+            for name in ThemeSettings.PRESETS:
+                screen.query_one("#settings-preset", Select).value = name
+                await pilot.pause()
+                colors = app.theme_colors
+                self.assertEqual(colors, ThemeSettings.preset_colors(name))
+                self.assertNotEqual(colors["text"], deck_theme.DEFAULT_COLORS["text"])
+                self.assertEqual(colors["preview_text"], colors["text"])
+                self.assertEqual(colors["dialog_background"], colors["background"])
+                self.assertEqual(colors["preview_border"], colors["accent"])
+                self.assertEqual(
+                    screen.query_one("#settings-dialog").styles.background.a, 0
+                )
+                self.assertEqual(
+                    app.screen_stack[0].query_one("#preview-card").styles.background.a,
+                    0,
+                )
+            await pilot.click("#theme-save")
+            await pilot.pause()
+            self.assertEqual(
+                deck_theme.palette(config.load_theme()),
+                ThemeSettings.preset_colors("High contrast"),
+            )
+
     async def test_workspace_settings_preview_save_reset_cancel_and_resize(self):
         app = CommandDeck()
         changes = {
             "animation_rotation_seconds": 120,
             "workspace_shell_percent": 55,
-            "workspace_browser_percent": 65,
         }
         async with app.run_test(size=(100, 35)) as pilot:
             await pilot.press("ctrl+a")
@@ -41,7 +140,7 @@ class DialogTests(DeckTestCase):
             self.assertEqual(config.load_layout(), config.DEFAULT_LAYOUT)
             await pilot.resize_terminal(70, 24)
             await pilot.pause()
-            control = screen.query_one("#layout-workspace-browser-percent", Select)
+            control = screen.query_one("#layout-workspace-shell-percent", Select)
             control.scroll_visible(animate=False)
             await pilot.pause()
             self.assertTrue(control.is_on_screen)
@@ -238,8 +337,8 @@ class DialogTests(DeckTestCase):
             await pilot.pause(0.3)
             self.assertEqual(app.theme_colors["primary"], "#123456")
             self.assertEqual(
-                app.screen_stack[0].query_one("#browser").styles.border_top[1].rgb,
-                (221, 188, 152),
+                app.screen_stack[0].query_one("#browser").styles.border_top[0],
+                "",
             )
             primary.value = "invalid"
             await pilot.pause(0.3)
@@ -431,7 +530,7 @@ class DialogTests(DeckTestCase):
         async with app.run_test(size=(100, 35)) as pilot:
             await pilot.press("ctrl+a")
             await pilot.pause()
-            app.screen.query_one("#settings-preset", Select).value = "Warm dusk"
+            app.screen.query_one("#settings-preset", Select).value = "Slate"
             await pilot.pause()
             with patch.object(config, "save_theme", side_effect=OSError("Cannot save")):
                 await pilot.click("#theme-save")
@@ -439,7 +538,7 @@ class DialogTests(DeckTestCase):
             self.assertIn(
                 "Cannot save", str(app.screen.query_one("#settings-error").render())
             )
-            self.assertEqual(app.theme_colors["primary"], "#e5c890")
+            self.assertEqual(app.theme_colors["primary"], "#a5b9ef")
             await pilot.click("#theme-cancel")
             await pilot.pause()
             self.assertEqual(app.theme_colors, deck_theme.palette())
@@ -463,6 +562,7 @@ class DialogTests(DeckTestCase):
             return_value=["echo older", "printf 'Café'"],
         ) as recent:
             async with app.run_test(size=(80, 24)) as pilot:
+                await pilot.pause()
                 await pilot.click("#recent-commands")
                 await pilot.pause()
                 recent.assert_called_once_with(10)
@@ -493,6 +593,7 @@ class DialogTests(DeckTestCase):
             return_value=commands,
         ):
             async with app.run_test(size=(80, 24)) as pilot:
+                await pilot.pause()
                 await pilot.click("#recent-commands")
                 await pilot.pause()
                 self.assertEqual(len(app.screen.query(".recent-row")), 10)
@@ -520,6 +621,7 @@ class DialogTests(DeckTestCase):
             return_value=[],
         ):
             async with app.run_test(size=(80, 24)) as pilot:
+                await pilot.pause()
                 await pilot.click("#recent-commands")
                 await pilot.pause()
                 self.assertFalse(app.screen.query(".recent-row"))
@@ -563,7 +665,7 @@ class DialogTests(DeckTestCase):
             await pilot.pause(1.2)
             self.assertEqual(app.theme_colors["primary"], overrides["primary"])
             self.assertEqual(
-                app.query_one("#preview-card").styles.border_top[1].hex.lower(),
+                app.theme_colors["preview_border"],
                 overrides["preview_border"],
             )
             self.assertEqual(app.screen.styles.background.a, 0)
@@ -588,13 +690,15 @@ class DialogTests(DeckTestCase):
                 app.theme_colors["terminal_background"],
                 overrides["terminal_background"],
             )
+            await pilot.click("#options")
+            await pilot.pause()
             for button_id in (
                 "manage",
-                "launch-docs",
                 "recent-commands",
             ):
-                button = app.query_one(f"#{button_id}")
+                button = app.screen.query_one(f"#{button_id}")
                 button.focus()
+                await pilot.hover(button)
                 await pilot.pause()
                 self.assertEqual(
                     button.styles.background.hex.lower(),
@@ -608,6 +712,21 @@ class DialogTests(DeckTestCase):
                 )
             await pilot.click("#manage")
             await pilot.pause()
+            await pilot.press("escape")
+            await pilot.press("ctrl+a")
+            app.screen.query_one("#settings-section", Select).value = "Tools"
+            await pilot.pause()
+            button = app.screen.query_one("#launch-docs", Button)
+            button.focus()
+            await pilot.hover(button)
+            await pilot.pause()
+            self.assertEqual(
+                button.styles.background.hex.lower(),
+                overrides["button_focus_background"],
+            )
+            self.assertEqual(
+                button.styles.color.hex.lower(), overrides["selection_text"]
+            )
             await pilot.press("escape")
             self.path.write_text(
                 config.CONFIG_VERSION + "\n" + config.tomli_w.dumps(self.data)
@@ -645,9 +764,7 @@ class DialogTests(DeckTestCase):
             app.query_one("#preview").focus()
             await pilot.pause()
             self.assertNotIn("__theme__", app.categories)
-            self.assertEqual(
-                app.query_one("#browser").styles.border_top[1].rgb, (18, 52, 86)
-            )
+            self.assertEqual(app.theme_colors["browser_border"], "#123456")
             self.assertEqual(app.theme_colors["preview_text"], "#abcdef")
             await pilot.press("ctrl+n")
             app.screen.query_one("#command-title", Input).value = "Themed command"
@@ -662,9 +779,7 @@ class DialogTests(DeckTestCase):
             )
             app.action_refresh()
             await pilot.pause()
-            self.assertEqual(
-                app.query_one("#browser").styles.border_top[1].rgb, (18, 52, 86)
-            )
+            self.assertEqual(app.theme_colors["browser_border"], "#123456")
             self.assertIn("Themed command", app.categories["Development"])
             self.assertIn(
                 "Config error",
